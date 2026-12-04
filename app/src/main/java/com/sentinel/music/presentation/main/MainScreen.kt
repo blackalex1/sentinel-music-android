@@ -32,15 +32,19 @@ fun MainScreen(
 ) {
     val serverUrl = sessionManager.serverUrl
     val token = sessionManager.token ?: ""
-    val context = LocalContext.current
-    val offlineManager = remember(serverUrl) { OfflineManager(context, serverUrl) }
-    val lyricsRepo = remember(api, offlineManager) { LyricsRepository(context, api, offlineManager) }
+    val appContext = LocalContext.current.applicationContext
+    val sessionKey = "${serverUrl}|${sessionManager.username ?: ""}|${token.hashCode()}"
 
     val viewModel: MainViewModel = viewModel(
-        factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainViewModel(api, sessionManager, offlineManager, lyricsRepo) as T
+        key = sessionKey,
+        factory = remember(sessionKey) {
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val offlineManager = OfflineManager(appContext, serverUrl)
+                    val lyricsRepo = LyricsRepository(appContext, api, offlineManager)
+                    return MainViewModel(api, sessionManager, offlineManager, lyricsRepo) as T
+                }
             }
         }
     )
@@ -63,11 +67,26 @@ fun MainScreen(
     var trackForDelete by remember { mutableStateOf<TrackDto?>(null) }
     var isSearchVisible by remember { mutableStateOf(false) }
     var isQueueSheetOpen by remember { mutableStateOf(false) }
+    var pendingTofuCert by remember { mutableStateOf<com.sentinel.music.data.api.CertPinInfo?>(null) }
 
-    // Проверка 401 на случай протухания токена
+    // Проверка 401, глобальных событий истечения токена и неподтверждённого TOFU-сертификата
     LaunchedEffect(state.errorMessage) {
         if (state.errorMessage?.contains("401") == true) {
             onLogout()
+        }
+    }
+    LaunchedEffect(Unit) {
+        com.sentinel.music.data.api.NetworkClient.unauthorizedEvents.collect {
+            onLogout()
+        }
+    }
+    LaunchedEffect(Unit) {
+        com.sentinel.music.data.api.NetworkClient.untrustedCertEvents.collect { info ->
+            val alreadyTrusted = sessionManager.getTrustedCertPin(info.host, info.port)
+                ?.equals(info.sha256Hex, ignoreCase = true) == true
+            if (!alreadyTrusted && pendingTofuCert == null) {
+                pendingTofuCert = info
+            }
         }
     }
 
@@ -119,7 +138,8 @@ fun MainScreen(
                     },
                     onNext = { viewModel.playNext() },
                     onPrev = { viewModel.playPrev() },
-                    onTabSelected = { viewModel.setTab(it) }
+                    onTabSelected = { viewModel.setTab(it) },
+                    progressMsFlow = viewModel.liveProgressMs
                 )
             }
         ) { paddingValues ->
@@ -130,7 +150,7 @@ fun MainScreen(
                 serverUrl = serverUrl,
                 token = token,
                 api = api,
-                offlineManager = offlineManager,
+                offlineManager = viewModel.offlineManager,
                 isSearchVisible = isSearchVisible,
                 onCloseSearch = {
                     isSearchVisible = false
@@ -172,5 +192,22 @@ fun MainScreen(
             onAddToPlaylistClick = { trackForPlaylist = state.currentTrack },
             onReplaceTrack = { trackForReplace = state.currentTrack }
         )
+
+        val certToConfirm = pendingTofuCert
+        if (certToConfirm != null) {
+            com.sentinel.music.presentation.components.security.TofuCertificateDialog(
+                certInfo = certToConfirm,
+                confirmText = "Доверять серверу",
+                onConfirm = {
+                    if (serverUrl.isNotBlank()) {
+                        sessionManager.trustCertPinForUrl(serverUrl, certToConfirm.sha256Hex)
+                    }
+                    sessionManager.trustCertPin(certToConfirm.host, certToConfirm.port, certToConfirm.sha256Hex)
+                    pendingTofuCert = null
+                    viewModel.retryConnectionAfterCertTrust(certToConfirm.host)
+                },
+                onDismiss = { pendingTofuCert = null }
+            )
+        }
     }
 }

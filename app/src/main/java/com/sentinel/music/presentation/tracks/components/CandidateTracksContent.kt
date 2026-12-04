@@ -39,6 +39,7 @@ fun CandidateTracksContent(
     isPlaying: Boolean,
     downloadingCandidateIds: Set<String>,
     downloadedCandidateIds: Set<String>,
+    canDownloadCandidates: Boolean = true,
     onResetSearch: () -> Unit,
     onPreviewCandidate: ((Map<String, Any?>) -> Unit)? = null,
     onDownloadCandidate: (Map<String, Any?>) -> Unit,
@@ -236,6 +237,7 @@ fun CandidateTracksContent(
                         isPlayingThis = isPlayingThis,
                         isDownloadingThis = isDownloadingThis,
                         isDownloadedThis = isDownloadedThis,
+                        canDownload = canDownloadCandidates,
                         onPreviewClick = { onPreviewCandidate?.invoke(cand) },
                         onDownloadClick = { onDownloadCandidate(cand) }
                     )

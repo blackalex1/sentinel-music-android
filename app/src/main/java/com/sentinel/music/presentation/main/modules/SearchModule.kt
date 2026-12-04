@@ -1,10 +1,12 @@
 package com.sentinel.music.presentation.main.modules
 
-import com.google.gson.Gson
 import com.sentinel.music.data.api.MusicApiService
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.data.repository.LyricsRepository
 import com.sentinel.music.data.repository.OfflineManager
 import com.sentinel.music.data.session.SessionManager
+import com.sentinel.music.player.AudioCacheManager
 import com.sentinel.music.presentation.main.MainUiState
 import com.sentinel.music.presentation.main.SearchTab
 import com.sentinel.music.presentation.main.updateTrackInCollections
@@ -25,6 +27,7 @@ class SearchModule(
     private val api: MusicApiService,
     private val sessionManager: SessionManager,
     private val offlineManager: OfflineManager,
+    private val lyricsRepository: LyricsRepository,
     private val uiStateFlow: MutableStateFlow<MainUiState>,
     private val onPlayTrack: (TrackDto, List<TrackDto>?, Boolean) -> Unit,
     private val onRefreshStorageStats: () -> Unit
@@ -73,7 +76,7 @@ class SearchModule(
             try {
                 val results = withContext(Dispatchers.IO) {
                     api.searchTracks(query = query, limit = 100)
-                }
+                }.distinctBy { it.id }
                 uiStateFlow.update { it.copy(searchResults = results, isSearching = false) }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -121,6 +124,14 @@ class SearchModule(
     }
 
     fun downloadNewCandidate(candidate: Map<String, Any?>, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) {
+        val cid = (candidate["candidate_id"] ?: candidate["id"] ?: candidate["url"] ?: "").toString()
+        if (cid.isNotBlank()) {
+            val state = uiStateFlow.value
+            if (state.downloadingCandidateIds.contains(cid) || state.downloadedCandidateIds.contains(cid)) {
+                return
+            }
+            uiStateFlow.update { it.copy(downloadingCandidateIds = it.downloadingCandidateIds + cid) }
+        }
         scope.launch {
             try {
                 val res = withContext(Dispatchers.IO) {
@@ -128,7 +139,7 @@ class SearchModule(
                 }
                 val status = res["status"] as? String ?: "success"
                 val message = res["message"] as? String
-                val gson = Gson()
+                val gson = SentinelGson.gson
                 val trackJson = gson.toJson(res["track"])
                 val newTrack = gson.fromJson(trackJson, TrackDto::class.java)
                 if (newTrack != null) {
@@ -152,6 +163,7 @@ class SearchModule(
                         }
                         current.copy(
                             tracks = updatedTracks,
+                            moodCounts = LibraryLoaderModule.computeMoodCounts(updatedTracks),
                             searchResults = updatedSearchResults,
                             recentTracks = updatedRecent,
                             totalServerTracksCount = maxOf(current.totalServerTracksCount + 1, updatedTracks.size)
@@ -162,8 +174,24 @@ class SearchModule(
                     pollForQueuedTrack(candidate)
                 }
                 val isSuccess = status == "success" || status == "queued" || newTrack != null
+                if (cid.isNotBlank()) {
+                    uiStateFlow.update {
+                        it.copy(
+                            downloadingCandidateIds = it.downloadingCandidateIds - cid,
+                            downloadedCandidateIds = if (isSuccess) it.downloadedCandidateIds + cid else it.downloadedCandidateIds
+                        )
+                    }
+                }
                 onComplete(isSuccess, message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (cid.isNotBlank()) {
+                    uiStateFlow.update { it.copy(downloadingCandidateIds = it.downloadingCandidateIds - cid) }
+                }
+                throw e
             } catch (e: Exception) {
+                if (cid.isNotBlank()) {
+                    uiStateFlow.update { it.copy(downloadingCandidateIds = it.downloadingCandidateIds - cid) }
+                }
                 e.printStackTrace()
                 var errorMsg = e.localizedMessage
                 if (e is retrofit2.HttpException) {
@@ -185,21 +213,24 @@ class SearchModule(
     }
 
     fun updateReplacedTrack(updatedTrack: TrackDto) {
+        AudioCacheManager.invalidateTrack(sessionManager.context, updatedTrack.id)
+        lyricsRepository.invalidateTrack(updatedTrack.id)
         uiStateFlow.update { it.updateTrackInCollections(updatedTrack.id) { updatedTrack } }
 
-        if (uiStateFlow.value.currentTrack?.id == updatedTrack.id) {
-            onPlayTrack(updatedTrack, uiStateFlow.value.queue, uiStateFlow.value.isStreamActive)
-        }
-
         scope.launch(Dispatchers.IO) {
-            val wasDownloaded = offlineManager.isTrackDownloaded(updatedTrack.id, updatedTrack.safeAudioFormat)
+            val wasDownloaded = offlineManager.isTrackDownloaded(updatedTrack.id)
             if (wasDownloaded) {
-                offlineManager.deleteTrack(updatedTrack.id, updatedTrack.safeAudioFormat)
+                offlineManager.deleteTrack(updatedTrack.id)
                 val token = sessionManager.token ?: ""
                 if (token.isNotEmpty()) {
                     offlineManager.downloadTrack(updatedTrack, token, force = true)
                 }
-                onRefreshStorageStats()
+            }
+            onRefreshStorageStats()
+            if (uiStateFlow.value.currentTrack?.id == updatedTrack.id) {
+                withContext(Dispatchers.Main) {
+                    onPlayTrack(updatedTrack, uiStateFlow.value.queue, uiStateFlow.value.isStreamActive)
+                }
             }
         }
     }
@@ -274,6 +305,7 @@ class SearchModule(
                             }
                             current.copy(
                                 tracks = updatedTracks,
+                                moodCounts = LibraryLoaderModule.computeMoodCounts(updatedTracks),
                                 searchResults = updatedSearchResults,
                                 recentTracks = updatedRecent,
                                 totalServerTracksCount = maxOf(current.totalServerTracksCount + 1, updatedTracks.size)

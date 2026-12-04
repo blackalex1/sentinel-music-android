@@ -27,6 +27,7 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.data.repository.OfflineManager
 import com.sentinel.music.presentation.main.SearchTab
 import com.sentinel.music.presentation.main.TrackFilterMode
+import com.sentinel.music.presentation.main.TrackSortOrder
 import com.sentinel.music.presentation.tracks.components.CandidateTracksContent
 import com.sentinel.music.presentation.tracks.components.LibraryTracksContent
 import com.sentinel.music.presentation.tracks.components.TracksSearchBar
@@ -53,17 +54,23 @@ fun TracksScreen(
     isSearchingNewCandidates: Boolean = false,
     isLoadingTracks: Boolean = false,
     initialFilter: TrackFilterMode = TrackFilterMode.ALL,
+    selectedSortOrder: TrackSortOrder = TrackSortOrder.RECENT,
+    onSortOrderSelected: (TrackSortOrder) -> Unit = {},
+    downloadingCandidateIds: Set<String> = emptySet(),
+    downloadedCandidateIds: Set<String> = emptySet(),
+    canDownloadCandidates: Boolean = true,
     onRefresh: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
     onSearchTabChange: (SearchTab) -> Unit = {},
     onTrackClick: (TrackDto, List<TrackDto>) -> Unit,
     onLikeTrack: (TrackDto) -> Unit,
     onPlayNextClick: ((TrackDto) -> Unit)? = null,
-    onAddToPlaylistClick: (TrackDto) -> Unit = {},
-    onReplaceTrackClick: (TrackDto) -> Unit = {},
+    onAddToPlaylistClick: ((TrackDto) -> Unit)? = null,
+    onReplaceTrackClick: ((TrackDto) -> Unit)? = null,
     onDownloadTrack: ((TrackDto) -> Unit)? = null,
     onDeleteDownloadedTrack: ((TrackDto) -> Unit)? = null,
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
+    onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     onDownloadCandidate: (Map<String, Any?>, onComplete: (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(true, null) },
     onPreviewCandidate: ((Map<String, Any?>) -> Unit)? = null
 ) {
@@ -75,8 +82,6 @@ fun TracksScreen(
 
     var selectedFilter by remember(initialFilter) { mutableStateOf(initialFilter) }
     var selectedCandidateFilter by remember { mutableStateOf("all") }
-    var downloadingCandidateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var downloadedCandidateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val listState = rememberLazyListState()
     val candidateListState = rememberLazyListState()
@@ -122,7 +127,8 @@ fun TracksScreen(
     }
 
     // Вычисление отфильтрованных треков библиотеки
-    val filteredTracks = remember(tracks, searchQuery, searchResults, isSearching, selectedFilter) {
+    val offlineDeps = if (selectedFilter == TrackFilterMode.OFFLINE) downloadedTrackIds else Unit
+    val filteredTracks = remember(tracks, searchQuery, searchResults, isSearching, selectedFilter, offlineDeps) {
         val baseList = if (searchQuery.isNotBlank()) {
             if (searchResults.isNotEmpty()) {
                 searchResults
@@ -243,6 +249,8 @@ fun TracksScreen(
                 downloadingTrackIds = downloadingTrackIds,
                 selectedFilter = selectedFilter,
                 onFilterSelected = { selectedFilter = it },
+                selectedSortOrder = selectedSortOrder,
+                onSortOrderSelected = onSortOrderSelected,
                 searchQuery = searchQuery,
                 isSearchVisible = isSearchVisible,
                 isSearching = isSearching,
@@ -257,7 +265,8 @@ fun TracksScreen(
                 onReplaceTrackClick = onReplaceTrackClick,
                 onDownloadTrack = onDownloadTrack,
                 onDeleteDownloadedTrack = onDeleteDownloadedTrack,
-                onDeleteFromServerClick = onDeleteFromServerClick
+                onDeleteFromServerClick = onDeleteFromServerClick,
+                onRefreshMetadataClick = onRefreshMetadataClick
             )
         } else {
             CandidateTracksContent(
@@ -274,23 +283,16 @@ fun TracksScreen(
                 isPlaying = isPlaying,
                 downloadingCandidateIds = downloadingCandidateIds,
                 downloadedCandidateIds = downloadedCandidateIds,
+                canDownloadCandidates = canDownloadCandidates,
                 onResetSearch = { onSearchQueryChange("") },
                 onPreviewCandidate = onPreviewCandidate,
                 onDownloadCandidate = { cand ->
-                    val cid = cand["candidate_id"] as? String ?: ""
+                    val cid = (cand["candidate_id"] ?: cand["id"] ?: cand["url"] ?: "").toString()
                     if (!downloadingCandidateIds.contains(cid) && !downloadedCandidateIds.contains(cid)) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        downloadingCandidateIds = downloadingCandidateIds + cid
                         onDownloadCandidate(cand) { success, msg ->
-                            downloadingCandidateIds = downloadingCandidateIds - cid
-                            if (success) {
-                                downloadedCandidateIds = downloadedCandidateIds + cid
-                                val text = msg ?: "Трек добавлен в фонотеку"
-                                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                val text = msg ?: "Не удалось загрузить трек"
-                                android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-                            }
+                            val text = msg ?: if (success) "Трек добавлен в фонотеку" else "Не удалось загрузить трек"
+                            android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

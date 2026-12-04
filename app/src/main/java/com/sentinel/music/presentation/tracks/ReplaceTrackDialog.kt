@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.gson.Gson
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.api.MusicApiService
 import com.sentinel.music.data.model.TrackDto
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +87,7 @@ fun ReplaceTrackDialog(
                 val res = withContext(Dispatchers.IO) {
                     api.replaceTrack(track.id, mapOf("candidate" to cand))
                 }
-                val gson = Gson()
+                val gson = SentinelGson.gson
                 val trackJson = gson.toJson(res["track"])
                 val updatedTrack = gson.fromJson(trackJson, TrackDto::class.java)
                 if (updatedTrack != null) {

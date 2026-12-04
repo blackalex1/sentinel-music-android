@@ -23,6 +23,7 @@ fun CandidateTrackCard(
     isPlayingThis: Boolean,
     isDownloadingThis: Boolean,
     isDownloadedThis: Boolean,
+    canDownload: Boolean = true,
     onPreviewClick: () -> Unit,
     onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -156,46 +157,48 @@ fun CandidateTrackCard(
                     }
                 }
 
-                Spacer(Modifier.width(8.dp))
+                if (canDownload) {
+                    Spacer(Modifier.width(8.dp))
 
-                Button(
-                    onClick = onDownloadClick,
-                    enabled = !isDownloadingThis && !isDownloadedThis,
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    modifier = Modifier.height(34.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF8A2BE2),
-                        disabledContainerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF4A3B66),
-                        contentColor = Color.White
-                    )
-                ) {
-                    if (isDownloadingThis) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(14.dp)
+                    Button(
+                        onClick = onDownloadClick,
+                        enabled = !isDownloadingThis && !isDownloadedThis,
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF8A2BE2),
+                            disabledContainerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF4A3B66),
+                            contentColor = Color.White
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Загрузка...", fontSize = 12.sp)
-                    } else if (isDownloadedThis) {
-                        Icon(
-                            Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("В медиатеке", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(
-                            Icons.Filled.Download,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Скачать", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    ) {
+                        if (isDownloadingThis) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Загрузка...", fontSize = 12.sp)
+                        } else if (isDownloadedThis) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("В медиатеке", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(
+                                Icons.Filled.Download,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Скачать", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

@@ -82,15 +82,13 @@ fun QrCameraScannerDialog(
             if (hasCameraPermission) {
                 var isScanned by remember { mutableStateOf(false) }
                 val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+                val scanner = remember { BarcodeScanning.getClient() }
                 var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
                 DisposableEffect(lifecycleOwner) {
                     onDispose {
-                        try {
-                            cameraProviderRef?.unbindAll()
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
+                        runCatching { cameraProviderRef?.unbindAll() }
+                        runCatching { scanner.close() }
                         cameraExecutor.shutdown()
                     }
                 }
@@ -106,8 +104,6 @@ fun QrCameraScannerDialog(
                             val preview = Preview.Builder().build().also {
                                 it.setSurfaceProvider(previewView.surfaceProvider)
                             }
-
-                            val scanner = BarcodeScanning.getClient()
 
                             val imageAnalysis = ImageAnalysis.Builder()
                                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)

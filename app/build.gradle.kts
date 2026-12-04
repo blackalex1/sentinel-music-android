@@ -4,9 +4,14 @@ plugins {
 }
 
 val versionFile = rootProject.file("VERSION")
-val appVersionName: String = if (versionFile.exists()) versionFile.readText().trim() else "0.0.3"
-// versionCode берется из последней цифры версии релиза: 0.0.3 -> 3, 0.0.4 -> 4
-val appVersionCode: Int = appVersionName.substringAfterLast('.').filter { it.isDigit() }.toIntOrNull() ?: 1
+val appVersionName: String = if (versionFile.exists()) versionFile.readText().trim() else "0.0.6"
+// Монотонно растущий versionCode по SemVer: 0.0.6 -> 6, 0.1.0 -> 100
+val versionParts = appVersionName.split(".").map { it.filter { ch -> ch.isDigit() }.toIntOrNull() ?: 0 }
+val appVersionCode: Int = (
+    (versionParts.getOrElse(0) { 0 } * 10000) +
+    (versionParts.getOrElse(1) { 0 } * 100) +
+    versionParts.getOrElse(2) { 0 }
+).coerceAtLeast(1)
 
 android {
     namespace = "com.sentinel.music"
@@ -25,11 +30,27 @@ android {
         }
     }
 
+    signingConfigs {
+        val ksPath = System.getenv("ANDROID_KEYSTORE_PATH") ?: findProperty("ANDROID_KEYSTORE_PATH")?.toString()
+        val ksPass = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: findProperty("ANDROID_KEYSTORE_PASSWORD")?.toString()
+        val ksAlias = System.getenv("ANDROID_KEY_ALIAS") ?: findProperty("ANDROID_KEY_ALIAS")?.toString()
+        val ksKeyPass = System.getenv("ANDROID_KEY_PASSWORD") ?: findProperty("ANDROID_KEY_PASSWORD")?.toString()
+        if (!ksPath.isNullOrBlank() && file(ksPath).exists() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass ?: ksPass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {
@@ -39,6 +60,10 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
     packaging {
         resources {
@@ -84,6 +109,9 @@ dependencies {
     // Coil для загрузки обложек треков (включая SVG)
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
+
+    // Security & EncryptedStorage (Keystore)
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -25,6 +24,12 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.DownloadStatusIndicator
 import com.sentinel.music.presentation.components.media.TrackCover
 import com.sentinel.music.presentation.components.track.TrackActionDropdown
+
+private val TRACK_ROW_ACTIVE_BG = Color(0x228A2BE2)
+private val TRACK_ROW_ACTIVE_SHAPE = RoundedCornerShape(12.dp)
+private val TRACK_ROW_ACTIVE_TITLE_COLOR = Color(0xFFBB86FC)
+private val TRACK_ROW_FLAC_COLOR = Color(0xFF1DB954)
+private val TRACK_ROW_LIKED_COLOR = Color(0xFFFF3366)
 
 @Composable
 fun TrackItemRow(
@@ -38,18 +43,24 @@ fun TrackItemRow(
     onDownloadTrack: ((TrackDto) -> Unit)? = null,
     onDeleteDownloadedTrack: ((TrackDto) -> Unit)? = null,
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
+    onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     onTrackClick: () -> Unit,
     onLikeTrack: (TrackDto) -> Unit,
-    onAddToPlaylistClick: (TrackDto) -> Unit,
-    onReplaceTrackClick: (TrackDto) -> Unit
+    onAddToPlaylistClick: ((TrackDto) -> Unit)? = null,
+    onReplaceTrackClick: ((TrackDto) -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isPlayingCurrent) Color(0x228A2BE2) else Color.Transparent)
+            .then(
+                if (isPlayingCurrent) {
+                    Modifier.background(TRACK_ROW_ACTIVE_BG, TRACK_ROW_ACTIVE_SHAPE)
+                } else {
+                    Modifier
+                }
+            )
             .clickable(onClick = onTrackClick)
             .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -70,7 +81,7 @@ fun TrackItemRow(
         ) {
             Text(
                 text = track.safeTitle,
-                color = if (isPlayingCurrent) Color(0xFFBB86FC) else Color.White,
+                color = if (isPlayingCurrent) TRACK_ROW_ACTIVE_TITLE_COLOR else Color.White,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -91,7 +102,7 @@ fun TrackItemRow(
                     Text(
                         text = format.uppercase(),
                         fontSize = 10.sp,
-                        color = if (format.equals("flac", ignoreCase = true)) Color(0xFF1DB954) else Color.Gray,
+                        color = if (format.equals("flac", ignoreCase = true)) TRACK_ROW_FLAC_COLOR else Color.Gray,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
@@ -117,7 +128,7 @@ fun TrackItemRow(
             Icon(
                 imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = "Лайк",
-                tint = if (track.isLiked) Color(0xFFFF3366) else Color.Gray,
+                tint = if (track.isLiked) TRACK_ROW_LIKED_COLOR else Color.Gray,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -130,7 +141,8 @@ fun TrackItemRow(
             onReplaceTrackClick = onReplaceTrackClick,
             onDownloadTrack = onDownloadTrack,
             onDeleteDownloadedTrack = onDeleteDownloadedTrack,
-            onDeleteFromServerClick = onDeleteFromServerClick
+            onDeleteFromServerClick = onDeleteFromServerClick,
+            onRefreshMetadataClick = onRefreshMetadataClick
         )
     }
 }

@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.sentinel.music.data.api.MusicApiService
@@ -39,37 +40,64 @@ fun MainTabContent(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isAdmin = state.isCurrentUserAdmin
+    val replaceAction: ((TrackDto) -> Unit)? = if (isAdmin) onSelectTrackForReplace else null
+    val deleteFromServerAction: ((TrackDto) -> Unit)? = if (isAdmin) onSelectTrackForDelete else null
+
+    val refreshMetaAction = remember(viewModel, context) {
+        { track: TrackDto ->
+            viewModel.refreshTrackMetadata(track.id) { _, msg ->
+                msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+    val onRefreshLibrary = remember(viewModel) { { viewModel.loadInitialData() } }
+    val onLoadMoreRecents = remember(viewModel) { { viewModel.loadMoreRecentTracks() } }
+    val onViewAllTracks = remember(viewModel) { { viewModel.setTab(MainTab.TRACKS) } }
+    val onTrackClick = remember(viewModel) { { track: TrackDto, queue: List<TrackDto> -> viewModel.playTrack(track, queue) } }
+    val onLikeTrack = remember(viewModel) { { track: TrackDto -> viewModel.toggleLike(track) } }
+    val onPlayNextAction = remember(viewModel, context) {
+        { track: TrackDto ->
+            viewModel.playTrackNext(track)
+            Toast.makeText(context, "«${track.title}» будет воспроизведен следующим", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val onDownloadTrackAction = remember(viewModel) { { track: TrackDto -> viewModel.downloadTrack(track) } }
+    val onDeleteDownloadedAction = remember(viewModel) { { track: TrackDto -> viewModel.deleteDownloadedTrack(track) } }
 
     Box(modifier = modifier.fillMaxSize()) {
         when (state.selectedTab) {
             MainTab.HOME -> {
                 HomeScreen(
                     recentTracks = state.recentTracks,
-                    allTracks = state.tracks,
+                    moodCounts = state.moodCounts,
+                    totalServerTracksCount = state.totalServerTracksCount,
                     currentTrack = state.currentTrack,
                     serverUrl = serverUrl,
                     token = token,
                     downloadedTrackIds = state.downloadedTrackIds,
                     downloadingTrackIds = state.downloadingTrackIds,
                     isRefreshing = state.isLoadingTracks,
-                    onRefresh = { viewModel.loadInitialData() },
-                    onTrackClick = { track, queue -> viewModel.playTrack(track, queue) },
+                    isLoadingMoreRecents = state.isLoadingMoreRecents,
+                    hasMoreRecents = state.hasMoreRecents,
+                    onRefresh = onRefreshLibrary,
+                    onLoadMoreRecents = onLoadMoreRecents,
+                    onViewAllTracksClick = onViewAllTracks,
+                    onTrackClick = onTrackClick,
                     onStartStreamClick = {
                         viewModel.startStream()
                         viewModel.setTab(MainTab.STREAM)
                     },
                     onMoodClick = { moodKey -> viewModel.selectMoodInLibrary(moodKey) },
                     onPlayMoodMix = { moodKey -> viewModel.playMoodMix(moodKey) },
-                    onLikeTrack = { viewModel.toggleLike(it) },
-                    onPlayNextClick = {
-                        viewModel.playTrackNext(it)
-                        Toast.makeText(context, "«${it.title}» будет воспроизведен следующим", Toast.LENGTH_SHORT).show()
-                    },
+                    onLikeTrack = onLikeTrack,
+                    onPlayNextClick = onPlayNextAction,
                     onAddToPlaylistClick = onSelectTrackForPlaylist,
-                    onReplaceTrackClick = onSelectTrackForReplace,
-                    onDownloadTrack = { viewModel.downloadTrack(it) },
-                    onDeleteDownloadedTrack = { viewModel.deleteDownloadedTrack(it) },
-                    onDeleteFromServerClick = onSelectTrackForDelete
+                    onReplaceTrackClick = replaceAction,
+                    onDownloadTrack = onDownloadTrackAction,
+                    onDeleteDownloadedTrack = onDeleteDownloadedAction,
+                    onDeleteFromServerClick = deleteFromServerAction,
+                    onRefreshMetadataClick = refreshMetaAction
                 )
             }
             MainTab.STREAM -> {
@@ -104,6 +132,8 @@ fun MainTabContent(
                     downloadedTrackIds = state.downloadedTrackIds,
                     downloadingTrackIds = state.downloadingTrackIds,
                     initialFilter = state.trackFilter,
+                    selectedSortOrder = state.trackSortOrder,
+                    onSortOrderSelected = { viewModel.setSortOrder(it) },
                     isSearchVisible = isSearchVisible,
                     onCloseSearch = onCloseSearch,
                     onHideSearch = onHideSearch,
@@ -114,20 +144,21 @@ fun MainTabContent(
                     newCandidates = state.newCandidateResults,
                     isSearchingNewCandidates = state.isSearchingNewCandidates,
                     isLoadingTracks = state.isLoadingTracks,
-                    onRefresh = { viewModel.loadInitialData() },
+                    downloadingCandidateIds = state.downloadingCandidateIds,
+                    downloadedCandidateIds = state.downloadedCandidateIds,
+                    canDownloadCandidates = isAdmin,
+                    onRefresh = onRefreshLibrary,
                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
                     onSearchTabChange = { viewModel.setSearchTab(it) },
-                    onTrackClick = { track, queue -> viewModel.playTrack(track, queue) },
-                    onLikeTrack = { viewModel.toggleLike(it) },
-                    onPlayNextClick = {
-                        viewModel.playTrackNext(it)
-                        Toast.makeText(context, "«${it.title}» будет воспроизведен следующим", Toast.LENGTH_SHORT).show()
-                    },
+                    onTrackClick = onTrackClick,
+                    onLikeTrack = onLikeTrack,
+                    onPlayNextClick = onPlayNextAction,
                     onAddToPlaylistClick = onSelectTrackForPlaylist,
-                    onReplaceTrackClick = onSelectTrackForReplace,
-                    onDownloadTrack = { viewModel.downloadTrack(it) },
-                    onDeleteDownloadedTrack = { viewModel.deleteDownloadedTrack(it) },
-                    onDeleteFromServerClick = onSelectTrackForDelete,
+                    onReplaceTrackClick = replaceAction,
+                    onDownloadTrack = onDownloadTrackAction,
+                    onDeleteDownloadedTrack = onDeleteDownloadedAction,
+                    onDeleteFromServerClick = deleteFromServerAction,
+                    onRefreshMetadataClick = refreshMetaAction,
                     onDownloadCandidate = { candidate, onComplete ->
                         viewModel.downloadNewCandidate(candidate) { success, message ->
                             onComplete(success, message)
@@ -140,22 +171,40 @@ fun MainTabContent(
             }
             MainTab.PLAYLISTS -> {
                 PlaylistsScreen(
-                    api = api,
+                    playlists = state.playlists,
+                    smartPlaylists = state.smartPlaylists,
+                    selectedPlaylistDetails = state.selectedPlaylistDetails,
+                    isLoading = state.isLoadingPlaylists,
+                    errorMessage = state.playlistsError,
                     serverUrl = serverUrl,
                     token = token,
                     downloadedTrackIds = state.downloadedTrackIds,
                     downloadingTrackIds = state.downloadingTrackIds,
-                    onTrackClick = { track, queue -> viewModel.playTrack(track, queue) },
-                    currentTrack = state.currentTrack,
-                    onPlayNextClick = {
-                        viewModel.playTrackNext(it)
-                        Toast.makeText(context, "«${it.title}» будет воспроизведен следующим", Toast.LENGTH_SHORT).show()
+                    onLoadPlaylists = { viewModel.loadPlaylists() },
+                    onOpenPlaylist = { viewModel.openPlaylist(it.id) },
+                    onOpenSmartPlaylist = { viewModel.openSmartPlaylist(it) },
+                    onBackFromPlaylist = { viewModel.closePlaylistDetails() },
+                    onCreatePlaylist = { title, onComplete -> viewModel.createPlaylist(title, onComplete) },
+                    onRenamePlaylist = { plId, newTitle, onComplete -> viewModel.renamePlaylist(plId, newTitle, onComplete) },
+                    onDeletePlaylist = { pl ->
+                        viewModel.deletePlaylist(pl.id) { _, msg ->
+                            msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        }
                     },
+                    onRemoveTrackFromPlaylist = { plId, trackId ->
+                        viewModel.removeTrackFromPlaylist(plId, trackId) { _, msg ->
+                            msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        }
+                    },
+                    onTrackClick = onTrackClick,
+                    currentTrack = state.currentTrack,
+                    onPlayNextClick = onPlayNextAction,
                     onAddToPlaylistClick = onSelectTrackForPlaylist,
-                    onReplaceTrackClick = onSelectTrackForReplace,
-                    onDownloadTrack = { viewModel.downloadTrack(it) },
-                    onDeleteDownloadedTrack = { viewModel.deleteDownloadedTrack(it) },
-                    onDeleteFromServerClick = onSelectTrackForDelete
+                    onReplaceTrackClick = replaceAction,
+                    onDownloadTrack = onDownloadTrackAction,
+                    onDeleteDownloadedTrack = onDeleteDownloadedAction,
+                    onDeleteFromServerClick = deleteFromServerAction,
+                    onRefreshMetadataClick = refreshMetaAction
                 )
             }
             MainTab.SETTINGS -> {

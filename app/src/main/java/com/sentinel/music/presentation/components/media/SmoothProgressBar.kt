@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.domain.usecase.ObserveMediaProgressUseCase
+import java.util.Locale
 
 @Composable
 fun SmoothProgressBar(
@@ -25,8 +26,11 @@ fun SmoothProgressBar(
     onSeek: (Long) -> Unit
 ) {
     val useCase = remember { ObserveMediaProgressUseCase() }
-    val progressRatio by useCase(baseProgressMs, durationMs, isPlaying)
-        .collectAsState(initial = if (durationMs > 0) (baseProgressMs.toFloat() / durationMs.toFloat()) else 0f)
+    val progressFlow = remember(baseProgressMs, durationMs, isPlaying) {
+        useCase(baseProgressMs, durationMs, isPlaying)
+    }
+    val progressRatio by progressFlow
+        .collectAsState(initial = if (durationMs > 0) (baseProgressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f)
 
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
@@ -104,7 +108,8 @@ fun SmoothProgressBar(
 }
 
 private fun formatTime(seconds: Long): String {
-    val m = seconds / 60
-    val s = seconds % 60
-    return String.format("%d:%02d", m, s)
+    val safeSec = seconds.coerceAtLeast(0L)
+    val m = safeSec / 60
+    val s = safeSec % 60
+    return String.format(Locale.US, "%d:%02d", m, s)
 }

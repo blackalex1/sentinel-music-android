@@ -7,14 +7,23 @@ import com.sentinel.music.data.model.AuthStatusResponse
 import com.sentinel.music.data.model.CreatePlaylistRequest
 import com.sentinel.music.data.model.LyricItemDto
 import com.sentinel.music.data.model.LyricsResponse
+import com.sentinel.music.data.model.PartyActionRequest
+import com.sentinel.music.data.model.PartyStatusDto
+import com.sentinel.music.data.model.PlaybackEventRequest
 import com.sentinel.music.data.model.PlaylistDetailsDto
 import com.sentinel.music.data.model.PlaylistDto
 import com.sentinel.music.data.model.ReactionResponse
+import com.sentinel.music.data.model.SmartPlaylistDto
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.data.model.UpdatePlaylistRequest
+import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
+import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -28,6 +37,7 @@ typealias AuthStatusResponse = com.sentinel.music.data.model.AuthStatusResponse
 typealias PlaylistDto = com.sentinel.music.data.model.PlaylistDto
 typealias PlaylistDetailsDto = com.sentinel.music.data.model.PlaylistDetailsDto
 typealias CreatePlaylistRequest = com.sentinel.music.data.model.CreatePlaylistRequest
+typealias UpdatePlaylistRequest = com.sentinel.music.data.model.UpdatePlaylistRequest
 typealias AddTrackToPlaylistRequest = com.sentinel.music.data.model.AddTrackToPlaylistRequest
 
 @JvmSuppressWildcards
@@ -44,6 +54,9 @@ interface MusicApiService {
     @POST("/api/auth/register")
     suspend fun register(@Body req: AuthRequest): AuthResponse
 
+    @POST("/api/auth/logout")
+    suspend fun logout(): Map<String, Any?>
+
     @GET("/api/tracks/count")
     suspend fun getTracksCount(
         @Query("mood") mood: String? = null
@@ -58,7 +71,8 @@ interface MusicApiService {
 
     @GET("/api/tracks/recent")
     suspend fun getRecentTracks(
-        @Query("limit") limit: Int = 30
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
     ): List<TrackDto>
 
     @GET("/api/tracks/search")
@@ -99,8 +113,49 @@ interface MusicApiService {
         @Query("mood") mood: String? = "default",
         @Query("discovery_ratio") discoveryRatio: Float? = 0.2f,
         @Query("mood_energy") moodEnergy: Float? = null,
-        @Query("recent_ids") recentIds: String? = null
+        @Query("recent_ids") recentIds: String? = null,
+        @Query("consecutive_artist") consecutiveArtist: String? = null,
+        @Query("consecutive_count") consecutiveCount: Int = 0,
+        @Query("skipped_artists") skippedArtists: String? = null,
+        @Query("tz_offset_minutes") tzOffsetMinutes: Int = 0
     ): TrackDto
+
+    @POST("/api/stream/playback-event")
+    suspend fun logPlaybackEvent(@Body req: PlaybackEventRequest): Map<String, Any?>
+
+    @GET("/api/playlists/smart/forgotten-favorites")
+    suspend fun getSmartForgottenFavorites(): SmartPlaylistDto
+
+    @GET("/api/playlists/smart/heavy-rotation")
+    suspend fun getSmartHeavyRotation(): SmartPlaylistDto
+
+    @POST("/api/covers/{id}/refresh")
+    suspend fun refreshTrackCover(@Path("id") trackId: Int): Map<String, Any?>
+
+    @POST("/api/lyrics/{id}/refresh")
+    suspend fun refreshTrackLyrics(@Path("id") trackId: Int): Map<String, Any?>
+
+    @GET("/api/tracks/duplicates")
+    suspend fun getDuplicates(@Query("q") query: String? = null): Map<String, Any?>
+
+    @POST("/api/tracks/duplicates/delete")
+    suspend fun deleteDuplicateTracks(@Body req: Map<String, Any?>): Map<String, Any?>
+
+    @Multipart
+    @POST("/api/tracks/upload")
+    suspend fun uploadTrack(@Part file: MultipartBody.Part): Map<String, Any?>
+
+    @GET("/api/remote/party")
+    suspend fun getPartyStatus(): PartyStatusDto
+
+    @POST("/api/remote/party/create")
+    suspend fun createParty(@Body req: PartyActionRequest): PartyStatusDto
+
+    @POST("/api/remote/party/join")
+    suspend fun joinParty(@Body req: PartyActionRequest): PartyStatusDto
+
+    @POST("/api/remote/party/leave")
+    suspend fun leaveParty(@Body req: PartyActionRequest): Map<String, Any?>
 
     @GET("/api/playlists")
     suspend fun getPlaylists(): List<PlaylistDto>
@@ -110,6 +165,12 @@ interface MusicApiService {
 
     @GET("/api/playlists/{id}")
     suspend fun getPlaylistDetails(@Path("id") id: Int): PlaylistDetailsDto
+
+    @PATCH("/api/playlists/{id}")
+    suspend fun updatePlaylist(
+        @Path("id") id: Int,
+        @Body req: UpdatePlaylistRequest
+    ): Map<String, Any?>
 
     @POST("/api/playlists/{id}/tracks")
     suspend fun addTrackToPlaylist(

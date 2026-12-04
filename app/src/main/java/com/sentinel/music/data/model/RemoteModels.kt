@@ -76,3 +76,33 @@ data class RemoteStatusResponse(
 ) {
     val safeOnlineDevices: List<RemoteDeviceDto> get() = onlineDevices ?: emptyList()
 }
+
+data class PartyActionRequest(
+    @SerializedName("device_id") val deviceId: String,
+    val name: String? = null
+)
+
+data class PartyMemberDto(
+    @SerializedName("device_id") val deviceId: String = "",
+    val name: String = "",
+    @SerializedName("is_host") val isHost: Boolean = false
+)
+
+data class PartyInfoDto(
+    @SerializedName("party_id") val partyId: String = "",
+    val name: String = "Party Mode",
+    @SerializedName("host_device_id") val hostDeviceId: String = "",
+    @SerializedName("is_playing") val isPlaying: Boolean = false,
+    @SerializedName("current_track") val currentTrack: TrackDto? = null,
+    @SerializedName("anchor_position_ms") val anchorPositionMs: Long = 0L,
+    @SerializedName("computed_position_ms") val computedPositionMs: Long = 0L,
+    val members: List<PartyMemberDto>? = null
+) {
+    val safeMembers: List<PartyMemberDto> get() = members ?: emptyList()
+}
+
+data class PartyStatusDto(
+    val active: Boolean = false,
+    val status: String? = null,
+    val party: PartyInfoDto? = null
+)

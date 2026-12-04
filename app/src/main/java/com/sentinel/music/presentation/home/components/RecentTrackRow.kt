@@ -7,14 +7,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +22,10 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.DownloadStatusIndicator
 import com.sentinel.music.presentation.components.media.TrackCover
 import com.sentinel.music.presentation.components.track.TrackActionDropdown
+
+private val RECENT_ROW_ACTIVE_BG = Color(0x228A2BE2)
+private val RECENT_ROW_ACTIVE_SHAPE = RoundedCornerShape(12.dp)
+private val RECENT_ROW_ACTIVE_TITLE_COLOR = Color(0xFFBB86FC)
 
 /**
  * Строка отображения недавнего трека на главном экране.
@@ -44,25 +46,30 @@ fun RecentTrackRow(
     onDownloadTrack: ((TrackDto) -> Unit)? = null,
     onDeleteDownloadedTrack: ((TrackDto) -> Unit)? = null,
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
+    onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (isPlayingCurrent) Color(0x228A2BE2) else Color.Transparent)
-                .clickable { onClick() }
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TrackCover(
-                trackId = track.id,
-                serverUrl = serverUrl,
-                token = token,
-                size = 52.dp,
-                shapeRadius = 10.dp
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isPlayingCurrent) {
+                    Modifier.background(RECENT_ROW_ACTIVE_BG, RECENT_ROW_ACTIVE_SHAPE)
+                } else {
+                    Modifier
+                }
             )
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TrackCover(
+            trackId = track.id,
+            serverUrl = serverUrl,
+            token = token,
+            size = 48.dp,
+            shapeRadius = 8.dp
+        )
 
             Spacer(Modifier.width(12.dp))
 
@@ -72,7 +79,7 @@ fun RecentTrackRow(
             ) {
                 Text(
                     text = track.safeTitle,
-                    color = if (isPlayingCurrent) Color(0xFFBB86FC) else Color.White,
+                    color = if (isPlayingCurrent) RECENT_ROW_ACTIVE_TITLE_COLOR else Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -128,10 +135,8 @@ fun RecentTrackRow(
                 onReplaceTrackClick = onReplaceTrackClick,
                 onDownloadTrack = onDownloadTrack,
                 onDeleteDownloadedTrack = onDeleteDownloadedTrack,
-                onDeleteFromServerClick = onDeleteFromServerClick
+                onDeleteFromServerClick = onDeleteFromServerClick,
+                onRefreshMetadataClick = onRefreshMetadataClick
             )
-        }
-
-        HorizontalDivider(color = Color(0xFF1F1F1F))
     }
 }

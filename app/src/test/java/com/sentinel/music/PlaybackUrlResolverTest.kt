@@ -27,9 +27,9 @@ class PlaybackUrlResolverTest {
 
         val playUrl = PlaybackUrlResolver.resolvePlaybackUrl(candidate, serverUrl, token)
 
-        // Должен указывать на эндпоинт превью кандидатов, а НЕ на /api/stream/{id}
+        // Должен указывать на эндпоинт превью кандидатов, без передачи token в URL
         assertEquals(
-            "https://sentinel.example.com/api/tracks/candidates/preview?candidate_id=cand_stream_18274&token=test_auth_token_xyz",
+            "https://sentinel.example.com/api/tracks/candidates/preview?candidate_id=cand_stream_18274",
             playUrl
         )
     }
@@ -49,10 +49,10 @@ class PlaybackUrlResolverTest {
 
         val playUrl = PlaybackUrlResolver.resolvePlaybackUrl(candidate, serverUrl, token)
 
-        // Проверяем: нет двойного слеша //api, пробелы и спецсимволы корректно закодированы
+        // Проверяем: нет двойного слеша //api, спецсимволы кодируются и токен не утекает в query string
         assertTrue("URL must not contain double slashes after domain", !playUrl.contains(".example.com:8443//"))
         assertTrue("Candidate ID must be URL-encoded", playUrl.contains("candidate_id=provider_x%3Aaudio%3A12345+6789"))
-        assertTrue("Token must be URL-encoded", playUrl.contains("token=my+token%2Btest"))
+        assertTrue("Token must not be placed in query string", !playUrl.contains("token="))
     }
 
     @Test
@@ -70,8 +70,8 @@ class PlaybackUrlResolverTest {
 
         val playUrl = PlaybackUrlResolver.resolvePlaybackUrl(libraryTrack, serverUrl, token)
 
-        // Обычный трек из фонотеки должен использовать /api/stream/{id}
-        assertEquals("https://sentinel.example.com/api/stream/42?token=valid_token", playUrl)
+        // Обычный трек из фонотеки должен использовать /api/stream/{id} без query token
+        assertEquals("https://sentinel.example.com/api/stream/42", playUrl)
     }
 
     @Test
@@ -120,10 +120,10 @@ class PlaybackUrlResolverTest {
         )
 
         val coverUrl = PlaybackUrlResolver.resolveCoverUrl(libraryTrack, "https://sentinel.example.com", "tok123")
-        assertEquals("https://sentinel.example.com/api/covers/100?token=tok123", coverUrl)
+        assertEquals("https://sentinel.example.com/api/covers/100", coverUrl)
 
         val thumbUrl = PlaybackUrlResolver.resolveCoverUrl(libraryTrack, "https://sentinel.example.com", "tok123", size = 160)
-        assertEquals("https://sentinel.example.com/api/covers/100?token=tok123&size=160", thumbUrl)
+        assertEquals("https://sentinel.example.com/api/covers/100?size=160", thumbUrl)
     }
 
     @Test
@@ -154,7 +154,7 @@ class PlaybackUrlResolverTest {
 
         val playUrl = PlaybackUrlResolver.resolvePlaybackUrl(trackDto, serverUrl, token)
         assertEquals(
-            "https://sentinel.example.com/api/tracks/candidates/preview?candidate_id=cand_source_998811&token=user_jwt_token",
+            "https://sentinel.example.com/api/tracks/candidates/preview?candidate_id=cand_source_998811",
             playUrl
         )
 

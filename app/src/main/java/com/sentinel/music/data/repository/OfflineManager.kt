@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import com.sentinel.music.data.model.TrackDto
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +19,7 @@ import okhttp3.Request
 import com.sentinel.music.data.api.NetworkClient
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 class OfflineManager(
     private val context: Context,
@@ -51,7 +54,8 @@ class OfflineManager(
         File(context.filesDir, "offline_lyrics").apply { if (!exists()) mkdirs() }
     }
 
-    private val downloadedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val downloadedCache = ConcurrentHashMap<String, Boolean>()
+    private val inFlightDownloads = ConcurrentHashMap<Int, CompletableDeferred<Boolean>>()
 
     private val _downloadedTrackIds = MutableStateFlow<Set<Int>>(emptySet())
     val downloadedTrackIds: StateFlow<Set<Int>> = _downloadedTrackIds.asStateFlow()
@@ -80,7 +84,7 @@ class OfflineManager(
             downloadedCache.clear()
             val ids = mutableSetOf<Int>()
             offlineAudioDir.listFiles()?.forEach { file ->
-                if (file.isFile && file.length() > 0) {
+                if (file.isFile && !file.name.endsWith(".tmp") && file.length() > 0) {
                     downloadedCache[file.name] = true
                     val idPart = file.name.substringBefore('.')
                     idPart.toIntOrNull()?.let { ids.add(it) }
@@ -132,8 +136,7 @@ class OfflineManager(
         }
 
         val clean = serverUrl.trim().removeSuffix("/")
-        val query = if (token.isNotEmpty()) "?token=${Uri.encode(token)}" else ""
-        return Uri.parse("$clean/api/stream/$trackId$query")
+        return Uri.parse("$clean/api/stream/$trackId")
     }
 
     /**
@@ -153,20 +156,26 @@ class OfflineManager(
             return@withContext true
         }
 
+        // Дедупликация параллельных загрузок одного trackId
+        val newDeferred = CompletableDeferred<Boolean>()
+        val existingDeferred = inFlightDownloads.putIfAbsent(track.id, newDeferred)
+        if (existingDeferred != null) {
+            return@withContext existingDeferred.await()
+        }
+
         val tempFile = File(offlineAudioDir, "${track.id}.$safeFmt.tmp")
         _downloadingTrackIds.update { it + track.id }
 
         try {
-            val query = if (token.isNotEmpty()) "?token=${Uri.encode(token)}" else ""
             val requestBuilder = Request.Builder()
-                .url("$serverUrl/api/stream/${track.id}$query")
+                .url("$serverUrl/api/stream/${track.id}")
             if (token.isNotEmpty()) {
                 requestBuilder.addHeader("Authorization", "Bearer $token")
             }
 
             okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    _downloadingTrackIds.update { it - track.id }
+                    newDeferred.complete(false)
                     return@withContext false
                 }
                 response.body?.byteStream()?.use { input ->
@@ -178,29 +187,42 @@ class OfflineManager(
 
             if (tempFile.exists() && tempFile.length() > 0) {
                 if (targetFile.exists()) targetFile.delete()
-                tempFile.renameTo(targetFile)
+                val renamed = tempFile.renameTo(targetFile)
+                if (!renamed) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
                 downloadedCache[targetFile.name] = true
                 _downloadedTrackIds.update { it + track.id }
-                _downloadingTrackIds.update { it - track.id }
+                newDeferred.complete(true)
                 return@withContext true
             } else {
                 tempFile.delete()
-                _downloadingTrackIds.update { it - track.id }
+                newDeferred.complete(false)
                 return@withContext false
             }
+        } catch (e: CancellationException) {
+            tempFile.delete()
+            newDeferred.complete(false)
+            throw e
         } catch (e: Exception) {
             tempFile.delete()
             targetFile.delete()
-            downloadedCache.remove(targetFile.name)
+            downloadedCache.keys.filter { it.startsWith("${track.id}.") }.forEach {
+                downloadedCache.remove(it)
+            }
             _downloadedTrackIds.update { it - track.id }
-            _downloadingTrackIds.update { it - track.id }
+            newDeferred.complete(false)
             e.printStackTrace()
             return@withContext false
+        } finally {
+            inFlightDownloads.remove(track.id, newDeferred)
+            _downloadingTrackIds.update { it - track.id }
         }
     }
 
     /**
-     * Удаляет конкретный трек из офлайн-кеша.
+     * Удаляет конкретный трек из офлайн-кеша (все расширения аудио и .json/.lrc тексты).
      */
     fun deleteTrack(trackId: Int, format: String? = null): Boolean {
         var deletedAny = false
@@ -209,15 +231,20 @@ class OfflineManager(
         if (targetFile.exists()) {
             if (targetFile.delete()) deletedAny = true
         }
-        // Также удаляем любые файлы с этим trackId
         offlineAudioDir.listFiles()?.filter { it.name.substringBefore('.') == trackId.toString() }?.forEach { f ->
             if (f.delete()) deletedAny = true
         }
-        val lyricsFile = File(offlineLyricsDir, "$trackId.lrc")
-        if (lyricsFile.exists()) {
-            lyricsFile.delete()
+        val lyricsJsonFile = File(offlineLyricsDir, "$trackId.json")
+        if (lyricsJsonFile.exists()) {
+            lyricsJsonFile.delete()
         }
-        downloadedCache.remove(targetFile.name)
+        val lyricsLegacyFile = File(offlineLyricsDir, "$trackId.lrc")
+        if (lyricsLegacyFile.exists()) {
+            lyricsLegacyFile.delete()
+        }
+        downloadedCache.keys.filter { it.startsWith("$trackId.") }.forEach {
+            downloadedCache.remove(it)
+        }
         _downloadedTrackIds.update { it - trackId }
         _downloadingTrackIds.update { it - trackId }
         return deletedAny

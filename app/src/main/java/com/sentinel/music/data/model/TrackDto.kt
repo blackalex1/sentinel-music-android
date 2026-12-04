@@ -1,7 +1,9 @@
 package com.sentinel.music.data.model
 
+import androidx.compose.runtime.Immutable
 import com.google.gson.annotations.SerializedName
 
+@Immutable
 data class TrackDto(
     val id: Int,
     val title: String,
@@ -50,15 +52,13 @@ data class TrackDto(
         if (isPreview || id <= 0) return null
         val clean = baseUrl.trim().removeSuffix("/")
         val base = "$clean/api/covers/$id"
-        val params = mutableListOf<String>()
-        if (token.isNotBlank()) params.add("token=${java.net.URLEncoder.encode(token, "UTF-8")}")
-        if (size != null && size > 0) params.add("size=$size")
-        return if (params.isNotEmpty()) "$base?${params.joinToString("&")}" else base
+        return if (size != null && size > 0) "$base?size=$size" else base
     }
 }
 
 /**
  * Утилита для построения корректных URL аудиопотока и обложек:
+ * - Авторизация передается через заголовок Authorization: Bearer (OkHttp / ResolvingDataSource) без передачи токена в URL.
  * - Для внешних треков-кандидатов онлайн-поиска: маршрутизирует стриминг на /api/tracks/candidates/preview
  *   и использует внешний coverUrl вместо несуществующего ID в фонотеке.
  * - Для треков фонотеки: обращается к /api/stream/{id} и /api/covers/{id}.
@@ -72,11 +72,9 @@ object PlaybackUrlResolver {
         val clean = serverUrl.trim().removeSuffix("/")
         return if (track.isPreview && !track.candidateId.isNullOrBlank()) {
             val encodedCid = java.net.URLEncoder.encode(track.candidateId, "UTF-8")
-            val tokenParam = if (token.isNotBlank()) "&token=${java.net.URLEncoder.encode(token, "UTF-8")}" else ""
-            "$clean/api/tracks/candidates/preview?candidate_id=$encodedCid$tokenParam"
+            "$clean/api/tracks/candidates/preview?candidate_id=$encodedCid"
         } else {
-            val tokenParam = if (token.isNotBlank()) "?token=${java.net.URLEncoder.encode(token, "UTF-8")}" else ""
-            "$clean/api/stream/${track.id}$tokenParam"
+            "$clean/api/stream/${track.id}"
         }
     }
 
@@ -90,13 +88,21 @@ object PlaybackUrlResolver {
     }
 }
 
+fun stablePreviewId(rawId: String): Int {
+    val hash = rawId.hashCode()
+    return when {
+        hash == 0 -> -1
+        hash == Int.MIN_VALUE -> -1
+        else -> -kotlin.math.abs(hash)
+    }
+}
+
 /**
  * Создает TrackDto из произвольного словаря кандидата поисковых плагинов без жестких зависимостей
  */
 fun candidateToTrackDto(candidate: Map<String, Any?>): TrackDto {
     val cid = (candidate["candidate_id"] ?: candidate["id"] ?: candidate["url"] ?: "").toString()
-    val hash = cid.hashCode().let { if (it == 0) 1 else it }
-    val previewId = -kotlin.math.abs(hash)
+    val previewId = stablePreviewId(cid)
     val title = (candidate["title"] as? String)?.takeIf { it.isNotBlank() } ?: "Без названия"
     val artist = (candidate["artist"] as? String)?.takeIf { it.isNotBlank() } ?: "Неизвестный исполнитель"
     val album = candidate["album"] as? String

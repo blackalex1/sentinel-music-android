@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.api.TrackDto
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 @Composable
@@ -46,13 +47,10 @@ fun MiniPlayer(
     onPrev: (() -> Unit)? = null,
     activeDeviceName: String? = null,
     onOpenDevices: (() -> Unit)? = null,
+    progressMsFlow: StateFlow<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     if (track == null) return
-
-    val progressFraction = if (durationMs > 0) {
-        (currentProgressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val animatedOffset by animateFloatAsState(
@@ -187,14 +185,32 @@ fun MiniPlayer(
             }
 
             // Тонкая полоска прогресса снизу
-            LinearProgressIndicator(
-                progress = { progressFraction },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = Color(0xFF8A2BE2),
-                trackColor = Color(0x338A2BE2),
+            MiniPlayerProgressBar(
+                progressMsFlow = progressMsFlow,
+                fallbackProgressMs = currentProgressMs,
+                durationMs = durationMs
             )
         }
     }
+}
+
+@Composable
+private fun MiniPlayerProgressBar(
+    progressMsFlow: StateFlow<Long>?,
+    fallbackProgressMs: Long,
+    durationMs: Long
+) {
+    val liveProgressMs by (progressMsFlow?.collectAsState() ?: rememberUpdatedState(fallbackProgressMs))
+    val progressFraction = if (durationMs > 0) {
+        (liveProgressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    LinearProgressIndicator(
+        progress = { progressFraction },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp),
+        color = Color(0xFF8A2BE2),
+        trackColor = Color(0x338A2BE2),
+    )
 }

@@ -41,19 +41,109 @@ fun SettingsScreen(
     var showClearOfflineDialog by remember { mutableStateOf(false) }
     var showClearStreamDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showDuplicatesDialog by remember { mutableStateOf(false) }
+    var isLoadingDuplicates by remember { mutableStateOf(false) }
+    var duplicateGroups by remember { mutableStateOf<List<Map<String, Any?>>>(emptyList()) }
+    var duplicatesStatus by remember { mutableStateOf<String?>(null) }
+    var isUploadingAudio by remember { mutableStateOf(false) }
+    var uploadStatus by remember { mutableStateOf<String?>(null) }
 
-    val currentAppVersion = "0.0.2"
+    val audioPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isUploadingAudio = true
+            uploadStatus = "Загрузка файла на сервер..."
+            viewModel.uploadTrackUri(uri) { ok, msg ->
+                isUploadingAudio = false
+                uploadStatus = msg
+                android.widget.Toast.makeText(context, msg ?: if (ok) "Готово" else "Ошибка", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val currentAppVersion = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.6"
+    }
     var isCheckingAppUpdate by remember { mutableStateOf(false) }
     var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
     var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
+    var updateExpectedSha256 by remember { mutableStateOf<String?>(null) }
     var updateCheckMessage by remember { mutableStateOf<String?>("Проверка актуальности...") }
 
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableStateOf(0f) }
     var downloadStatusText by remember { mutableStateOf<String?>(null) }
 
+    fun verifyDownloadedApk(apkFile: java.io.File, expectedSha256: String?): String? {
+        if (!apkFile.exists() || apkFile.length() == 0L) {
+            return "Скачанный файл обновления пуст"
+        }
+        if (!expectedSha256.isNullOrBlank()) {
+            val cleanExpected = expectedSha256.removePrefix("sha256:").trim().lowercase()
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            apkFile.inputStream().use { input ->
+                val buf = ByteArray(16384)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    digest.update(buf, 0, read)
+                }
+            }
+            val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actualHex != cleanExpected) {
+                return "Контрольная сумма SHA-256 обновления не совпадает"
+            }
+        }
+        // Верификация подписи APK (совпадает ли подпись с текущим установленным приложением)
+        val pm = context.packageManager
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                ?: return "Поврежденный пакет APK"
+            val installedInfo = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+            val newSigs = archiveInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            val curSigs = installedInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            if (newSigs.isEmpty() || newSigs != curSigs) {
+                return "Подпись APK обновления не совпадает с установленным приложением"
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
+                ?: return "Поврежденный пакет APK"
+            @Suppress("DEPRECATION")
+            val installedInfo = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            val newSigs = archiveInfo.signatures?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            @Suppress("DEPRECATION")
+            val curSigs = installedInfo.signatures?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
+            if (newSigs.isEmpty() || newSigs != curSigs) {
+                return "Подпись APK обновления не совпадает с установленным приложением"
+            }
+        }
+        return null
+    }
+
     fun startInAppUpdate(apkUrl: String, version: String) {
         if (isDownloadingUpdate) return
+
+        // Проверяем разрешение на установку пакетов ДО скачивания APK
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                val permIntent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(permIntent)
+                downloadStatusText = "Разрешите установку из источника и повторите"
+                return
+            }
+        }
+
         isDownloadingUpdate = true
         downloadProgress = 0f
         downloadStatusText = "Подключение к GitHub..."
@@ -66,48 +156,69 @@ fun SettingsScreen(
                     val targetFile = java.io.File(updateDir, "Sentinel-Music-v$version.apk")
                     if (targetFile.exists()) targetFile.delete()
 
-                    var url = java.net.URL(apkUrl)
-                    var conn = url.openConnection() as java.net.HttpURLConnection
-                    conn.connectTimeout = 15000
-                    conn.readTimeout = 20000
-                    conn.instanceFollowRedirects = true
+                    var activeConn: java.net.HttpURLConnection? = null
+                    try {
+                        var url = java.net.URL(apkUrl)
+                        var currentConn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 15000
+                            readTimeout = 20000
+                            instanceFollowRedirects = true
+                        }
+                        activeConn = currentConn
 
-                    // Обработка HTTP-редиректов (GitHub releases перенаправляет на AWS S3)
-                    var responseCode = conn.responseCode
-                    var redirectCount = 0
-                    while ((responseCode in 301..308) && redirectCount < 5) {
-                        val newUrl = conn.getHeaderField("Location") ?: break
-                        conn.disconnect()
-                        url = java.net.URL(newUrl)
-                        conn = url.openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 15000
-                        conn.readTimeout = 20000
-                        responseCode = conn.responseCode
-                        redirectCount++
-                    }
+                        var responseCode = currentConn.responseCode
+                        var redirectCount = 0
+                        while ((responseCode in 301..308) && redirectCount < 5) {
+                            val newUrl = currentConn.getHeaderField("Location") ?: break
+                            currentConn.disconnect()
+                            url = java.net.URL(newUrl)
+                            currentConn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 15000
+                                readTimeout = 20000
+                            }
+                            activeConn = currentConn
+                            responseCode = currentConn.responseCode
+                            redirectCount++
+                        }
 
-                    val totalLength = conn.contentLengthLong
-                    conn.inputStream.use { input ->
-                        targetFile.outputStream().use { output ->
-                            val buffer = ByteArray(32768)
-                            var bytesRead: Int
-                            var totalBytesRead = 0L
-                            while (input.read(buffer).also { bytesRead = it } != -1) {
-                                output.write(buffer, 0, bytesRead)
-                                totalBytesRead += bytesRead
-                                if (totalLength > 0) {
-                                    val prog = totalBytesRead.toFloat() / totalLength.toFloat()
-                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                        downloadProgress = prog
-                                        val mbRead = totalBytesRead / (1024f * 1024f)
-                                        val mbTotal = totalLength / (1024f * 1024f)
-                                        downloadStatusText = String.format(Locale.US, "Загрузка: %.1f МБ / %.1f МБ (%.0f%%)", mbRead, mbTotal, prog * 100f)
+                        if (responseCode !in 200..299) {
+                            throw java.io.IOException("HTTP $responseCode")
+                        }
+
+                        val totalLength = currentConn.contentLengthLong
+                        currentConn.inputStream.use { input ->
+                            targetFile.outputStream().use { output ->
+                                val buffer = ByteArray(32768)
+                                var bytesRead: Int
+                                var totalBytesRead = 0L
+                                while (input.read(buffer).also { bytesRead = it } != -1) {
+                                    output.write(buffer, 0, bytesRead)
+                                    totalBytesRead += bytesRead
+                                    if (totalLength > 0) {
+                                        val prog = totalBytesRead.toFloat() / totalLength.toFloat()
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            downloadProgress = prog
+                                            val mbRead = totalBytesRead / (1024f * 1024f)
+                                            val mbTotal = totalLength / (1024f * 1024f)
+                                            downloadStatusText = String.format(Locale.US, "Загрузка: %.1f МБ / %.1f МБ (%.0f%%)", mbRead, mbTotal, prog * 100f)
+                                        }
                                     }
                                 }
                             }
                         }
+                    } finally {
+                        activeConn?.disconnect()
                     }
                     targetFile
+                }
+
+                val verifyError = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    verifyDownloadedApk(apkFile, updateExpectedSha256)
+                }
+                if (verifyError != null) {
+                    apkFile.delete()
+                    downloadStatusText = verifyError
+                    return@launch
                 }
 
                 downloadStatusText = "Запуск установщика..."
@@ -118,21 +229,6 @@ fun SettingsScreen(
                     "${context.packageName}.fileprovider",
                     apkFile
                 )
-
-                // Проверка разрешения на установку пакетов (Android 8.0+)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    if (!context.packageManager.canRequestPackageInstalls()) {
-                        val permIntent = android.content.Intent(
-                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            android.net.Uri.parse("package:${context.packageName}")
-                        ).apply {
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(permIntent)
-                        downloadStatusText = "Разрешите установку из источника и повторите"
-                        return@launch
-                    }
-                }
 
                 val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
                     setDataAndType(apkUri, "application/vnd.android.package-archive")
@@ -154,25 +250,29 @@ fun SettingsScreen(
         isCheckingAppUpdate = true
         updateCheckMessage = "Проверка обновлений на GitHub..."
         coroutineScope.launch {
+            var conn: java.net.HttpURLConnection? = null
             try {
                 val url = java.net.URL("https://api.github.com/repos/blackalex1/sentinel-music-android/releases/latest")
-                val conn = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val c = url.openConnection() as java.net.HttpURLConnection
-                    c.setRequestProperty("Accept", "application/vnd.github.v3+json")
-                    c.connectTimeout = 8000
-                    c.readTimeout = 8000
-                    c
-                }
-                val code = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { conn.responseCode }
-                if (code == 200) {
-                    val body = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        conn.inputStream.bufferedReader().use { it.readText() }
+                val (code, body) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val c = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        setRequestProperty("Accept", "application/vnd.github.v3+json")
+                        connectTimeout = 8000
+                        readTimeout = 8000
                     }
+                    conn = c
+                    val status = c.responseCode
+                    val text = if (status == 200) {
+                        c.inputStream.bufferedReader().use { it.readText() }
+                    } else ""
+                    status to text
+                }
+                if (code == 200) {
                     val json = org.json.JSONObject(body)
                     val tagName = json.optString("tag_name", "").removePrefix("v").trim()
                     val htmlUrl = json.optString("html_url", "https://github.com/blackalex1/sentinel-music-android/releases")
 
                     var apkUrl: String? = null
+                    var expectedDigest: String? = null
                     val assets = json.optJSONArray("assets")
                     if (assets != null) {
                         for (i in 0 until assets.length()) {
@@ -180,6 +280,7 @@ fun SettingsScreen(
                             val name = asset.optString("name", "")
                             if (name.endsWith(".apk", ignoreCase = true)) {
                                 apkUrl = asset.optString("browser_download_url", "")
+                                expectedDigest = asset.optString("digest", "").takeIf { it.isNotBlank() }
                                 break
                             }
                         }
@@ -188,10 +289,12 @@ fun SettingsScreen(
                     if (isNewerAppVersion(tagName, currentAppVersion)) {
                         updateAvailableVersion = tagName
                         updateDownloadUrl = apkUrl ?: htmlUrl
+                        updateExpectedSha256 = expectedDigest
                         updateCheckMessage = "Доступно обновление: v$tagName!"
                     } else {
                         updateAvailableVersion = null
                         updateDownloadUrl = null
+                        updateExpectedSha256 = null
                         updateCheckMessage = "У вас установлена актуальная версия (v$currentAppVersion)"
                     }
                 } else if (code == 404) {
@@ -203,6 +306,7 @@ fun SettingsScreen(
             } catch (e: Exception) {
                 updateCheckMessage = "Не удалось связаться с GitHub"
             } finally {
+                conn?.disconnect()
                 isCheckingAppUpdate = false
             }
         }
@@ -450,6 +554,73 @@ fun SettingsScreen(
             }
         }
 
+        val isAdminUser = state.isCurrentUserAdmin || sessionManager.isAdmin
+        if (isAdminUser) {
+            item {
+                Text(
+                    text = "Инструменты администратора",
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                )
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF1B1724),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!isUploadingAudio) {
+                                    audioPickerLauncher.launch(arrayOf("audio/*"))
+                                }
+                            },
+                            enabled = !isUploadingAudio,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isUploadingAudio) "Загрузка..." else "Загрузить аудио на сервер",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (uploadStatus != null) {
+                            Text(text = uploadStatus ?: "", fontSize = 12.sp, color = Color.LightGray)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                showDuplicatesDialog = true
+                                isLoadingDuplicates = true
+                                duplicatesStatus = null
+                                viewModel.fetchDuplicates { groups, err ->
+                                    isLoadingDuplicates = false
+                                    duplicateGroups = groups
+                                    duplicatesStatus = err
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Filled.FindInPage, contentDescription = null, tint = Color(0xFFBB86FC), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Проверить дубликаты фонотеки", color = Color(0xFFBB86FC))
+                        }
+                    }
+                }
+            }
+        }
+
         // ====================================================================
         // 7. О ПРИЛОЖЕНИИ И ОБНОВЛЕНИЯ С GITHUB
         // ====================================================================
@@ -626,6 +797,66 @@ fun SettingsScreen(
     }
 
     // Диалог подтверждения очистки офлайн-треков
+    if (showDuplicatesDialog) {
+        AlertDialog(
+            onDismissRequest = { showDuplicatesDialog = false },
+            title = { Text("Дубликаты фонотеки") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (isLoadingDuplicates) {
+                        Box(modifier = Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color(0xFF8A2BE2))
+                        }
+                    } else if (duplicatesStatus != null) {
+                        Text(duplicatesStatus ?: "", color = Color(0xFFCF6679))
+                    } else if (duplicateGroups.isEmpty()) {
+                        Text("Дубликатов треков не обнаружено.", color = Color.LightGray)
+                    } else {
+                        Text("Найдено групп дубликатов: ${duplicateGroups.size}", color = Color.LightGray, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        val redundantIds = duplicateGroups.flatMap { grp ->
+                            @Suppress("UNCHECKED_CAST")
+                            val items = grp["tracks"] as? List<Map<String, Any?>> ?: emptyList()
+                            items.drop(1).mapNotNull { (it["id"] as? Number)?.toInt() }
+                        }
+                        Text(
+                            "Лишних копий (помимо лучшего качества): ${redundantIds.size}",
+                            color = Color(0xFFFFB74D),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                val redundantIds = duplicateGroups.flatMap { grp ->
+                    @Suppress("UNCHECKED_CAST")
+                    val items = grp["tracks"] as? List<Map<String, Any?>> ?: emptyList()
+                    items.drop(1).mapNotNull { (it["id"] as? Number)?.toInt() }
+                }
+                if (redundantIds.isNotEmpty() && !isLoadingDuplicates) {
+                    Button(
+                        onClick = {
+                            isLoadingDuplicates = true
+                            viewModel.deleteDuplicateTrackIds(redundantIds) { ok, msg ->
+                                isLoadingDuplicates = false
+                                showDuplicatesDialog = false
+                                android.widget.Toast.makeText(context, msg ?: if (ok) "Удалено" else "Ошибка", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF6679))
+                    ) {
+                        Text("Удалить лишние", color = Color.Black)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuplicatesDialog = false }) {
+                    Text("Закрыть")
+                }
+            }
+        )
+    }
+
     if (showClearOfflineDialog) {
         AlertDialog(
             onDismissRequest = { showClearOfflineDialog = false },

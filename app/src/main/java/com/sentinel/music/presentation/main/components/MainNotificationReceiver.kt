@@ -18,15 +18,30 @@ fun MainNotificationReceiver(viewModel: MainViewModel) {
     DisposableEffect(context, viewModel) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
+                val handledByService = intent?.getBooleanExtra(MusicService.EXTRA_REMOTE_HANDLED_BY_SERVICE, false) == true
                 when (intent?.action) {
-                    MusicService.ACTION_NOTIFICATION_PLAY -> viewModel.play()
-                    MusicService.ACTION_NOTIFICATION_PAUSE -> viewModel.pause()
-                    MusicService.ACTION_NOTIFICATION_NEXT -> viewModel.playNext()
-                    MusicService.ACTION_NOTIFICATION_PREV -> viewModel.playPrev()
-                    MusicService.ACTION_NOTIFICATION_PLAY_PAUSE -> viewModel.playPause()
+                    MusicService.ACTION_NOTIFICATION_PLAY -> {
+                        if (handledByService) viewModel.applyRemotePlaybackUiState(isPlaying = true)
+                        else viewModel.play()
+                    }
+                    MusicService.ACTION_NOTIFICATION_PAUSE -> {
+                        if (handledByService) viewModel.applyRemotePlaybackUiState(isPlaying = false)
+                        else viewModel.pause()
+                    }
+                    MusicService.ACTION_NOTIFICATION_NEXT -> {
+                        if (!handledByService) viewModel.playNext()
+                    }
+                    MusicService.ACTION_NOTIFICATION_PREV -> {
+                        if (!handledByService) viewModel.playPrev()
+                    }
+                    MusicService.ACTION_NOTIFICATION_PLAY_PAUSE -> {
+                        if (handledByService) viewModel.applyRemotePlaybackUiState(toggle = true)
+                        else viewModel.playPause()
+                    }
                     MusicService.ACTION_NOTIFICATION_SEEK -> {
                         val pos = intent.getLongExtra("POSITION_MS", 0L)
-                        viewModel.seekTo(pos)
+                        if (handledByService) viewModel.applyRemoteSeekUiState(pos)
+                        else viewModel.seekTo(pos)
                     }
                     MusicService.ACTION_REACTIONS_CHANGED -> {
                         val trackId = intent.getIntExtra("TRACK_ID", -1)

@@ -2,17 +2,20 @@ package com.sentinel.music.data.remote
 
 import android.os.Build
 import android.util.Log
-import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.sentinel.music.data.api.MusicApiService
+import com.sentinel.music.data.api.NetworkClient
 import com.sentinel.music.data.model.RemoteCommandRequest
 import com.sentinel.music.data.model.RemoteDeviceDto
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.data.session.SessionManager
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,11 +33,18 @@ import java.util.concurrent.TimeUnit
 
 class RemoteController(
     private val sessionManager: SessionManager,
-    private val api: MusicApiService
+    private val api: MusicApiService,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val tag = "SentinelRemote"
-    private val gson = Gson()
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val gson = SentinelGson.gson
+
+    companion object {
+        @Volatile
+        var activeInstance: RemoteController? = null
+            private set
+    }
+    private val scope = CoroutineScope(ioDispatcher + SupervisorJob())
 
     private val okHttpClient = com.sentinel.music.data.api.NetworkClient.sharedOkHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -58,12 +68,27 @@ class RemoteController(
     private val _remoteStatus = MutableStateFlow<com.sentinel.music.data.model.RemoteStatusResponse?>(null)
     val remoteStatus: StateFlow<com.sentinel.music.data.model.RemoteStatusResponse?> = _remoteStatus.asStateFlow()
 
+    private val _partyInfo = MutableStateFlow<com.sentinel.music.data.model.PartyInfoDto?>(null)
+    val partyInfo: StateFlow<com.sentinel.music.data.model.PartyInfoDto?> = _partyInfo.asStateFlow()
+
     var onCommandReceived: ((command: String, payload: JsonObject?) -> Unit)? = null
 
     fun start() {
+        activeInstance = this
         if (!_isConnected.value && webSocket == null) {
             connectWebSocket()
         }
+        refreshDevicesHttp()
+    }
+
+    fun reconnectNow() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        val curWs = webSocket
+        webSocket = null
+        runCatching { curWs?.close(1000, "Reconnect") }
+        _isConnected.value = false
+        connectWebSocket()
         refreshDevicesHttp()
     }
 
@@ -82,7 +107,11 @@ class RemoteController(
         }
     }
 
+    @Synchronized
     fun stop() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         reconnectJob?.cancel()
         reconnectJob = null
         val curWs = webSocket
@@ -93,6 +122,7 @@ class RemoteController(
         _isConnected.value = false
         _devices.value = emptyList()
         _selectedDevice.value = null
+        scope.cancel()
     }
 
     fun selectDevice(device: RemoteDeviceDto?) {
@@ -144,16 +174,24 @@ class RemoteController(
         val modelName = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         val deviceName = "Смартфон ($modelName)"
 
-        val baseUri = java.net.URI.create(serverUrl.trimEnd('/'))
+        val baseUri = try {
+            java.net.URI.create(serverUrl.trimEnd('/'))
+        } catch (e: Exception) {
+            Log.e(tag, "Некорректный serverUrl для WebSocket: ${e.message}")
+            return
+        }
         val scheme = if (baseUri.scheme?.equals("https", ignoreCase = true) == true) "wss" else "ws"
-        val authority = baseUri.rawAuthority ?: baseUri.host
-        val wsUrl = "$scheme://$authority/api/remote/ws?" +
-                "token=" + URLEncoder.encode(token, "UTF-8") +
-                "&device_id=" + URLEncoder.encode(myId, "UTF-8") +
+        val authority = baseUri.rawAuthority ?: baseUri.host ?: return
+        val basePath = baseUri.rawPath?.trimEnd('/') ?: ""
+        val wsUrl = "$scheme://$authority$basePath/api/remote/ws?" +
+                "device_id=" + URLEncoder.encode(myId, "UTF-8") +
                 "&device_name=" + URLEncoder.encode(deviceName, "UTF-8") +
                 "&device_type=hybrid"
 
-        val request = Request.Builder().url(wsUrl).build()
+        val request = Request.Builder()
+            .url(wsUrl)
+            .addHeader("Authorization", "Bearer $token")
+            .build()
 
         val newWs = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -181,18 +219,29 @@ class RemoteController(
                 if (this@RemoteController.webSocket !== webSocket) return
                 _isConnected.value = false
                 this@RemoteController.webSocket = null
-                // Не переподключаемся при нормальном закрытии (код 1000)
-                if (code != 1000) {
+                if (code == 1008) {
+                    Log.w(tag, "WebSocket отклонен из-за недействительного токена (1008)")
+                    NetworkClient.notifyUnauthorized()
+                    return
+                }
+                // Не переподключаемся при нормальном закрытии (код 1000) или отмене скоупа
+                if (code != 1000 && scope.isActive) {
                     scheduleReconnect()
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 if (this@RemoteController.webSocket !== webSocket) return
-                Log.w(tag, "Сбой WebSocket соединения: ${t.message}")
+                Log.w(tag, "Сбой WebSocket соединения: ${t.message} (HTTP ${response?.code})")
                 _isConnected.value = false
                 this@RemoteController.webSocket = null
-                scheduleReconnect()
+                if (response?.code == 401 || response?.code == 403) {
+                    NetworkClient.notifyUnauthorized()
+                    return
+                }
+                if (scope.isActive) {
+                    scheduleReconnect()
+                }
             }
         })
 
@@ -267,6 +316,15 @@ class RemoteController(
                         _selectedDevice.value = updatedDev
                     }
                 }
+                "party_sync", "party_update", "party" -> {
+                    val partyEl = json.get("party")
+                    if (partyEl != null && !partyEl.isJsonNull && partyEl.isJsonObject) {
+                        val parsed = gson.fromJson(partyEl, com.sentinel.music.data.model.PartyInfoDto::class.java)
+                        _partyInfo.value = parsed
+                    } else {
+                        _partyInfo.value = null
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.w(tag, "Ошибка разбора входящего сообщения: ${e.message}")
@@ -275,11 +333,13 @@ class RemoteController(
 
     fun sendCommand(command: String, payload: Map<String, Any?>? = null) {
         val target = _selectedDevice.value ?: return
-        val myId = sessionManager.deviceId
+        sendCommandTo(target.id, command, payload)
+    }
 
+    fun sendCommandTo(targetDeviceId: String, command: String, payload: Map<String, Any?>? = null) {
         val msg = JsonObject().apply {
             addProperty("action", "command")
-            addProperty("target_device_id", target.id)
+            addProperty("target_device_id", targetDeviceId)
             addProperty("command", command.uppercase())
             if (payload != null) {
                 add("payload", gson.toJsonTree(payload))
@@ -295,7 +355,7 @@ class RemoteController(
                 try {
                     api.sendRemoteCommand(
                         RemoteCommandRequest(
-                            targetDeviceId = target.id,
+                            targetDeviceId = targetDeviceId,
                             command = command.uppercase(),
                             payload = payload
                         )
@@ -383,8 +443,19 @@ class RemoteController(
         "queue" to queue,
         "track_id" to trackId
     ))
-    fun toggleShuffle() = sendCommand("SHUFFLE")
-    fun toggleRepeat() = sendCommand("REPEAT")
+    fun toggleShuffle(isShuffle: Boolean? = null) {
+        val payload = if (isShuffle != null) mapOf("is_shuffle" to isShuffle) else null
+        sendCommand("SHUFFLE", payload)
+    }
+    fun toggleRepeat(repeatMode: String? = null) {
+        val payload = if (repeatMode != null) mapOf("repeat_mode" to repeatMode.lowercase()) else null
+        sendCommand("REPEAT", payload)
+    }
+    fun setMute(isMuted: Boolean) = sendCommand("MUTE", mapOf("is_muted" to isMuted))
+    fun startFlow(mood: String = "default", discoveryRatio: Float = 0.2f) = sendCommand(
+        "START_FLOW",
+        mapOf("mood" to mood, "discovery_ratio" to discoveryRatio)
+    )
 
     fun setEqualizer(
         enabled: Boolean? = null,
@@ -420,6 +491,8 @@ class RemoteController(
         sendCommand("SET_LIMITER", payload)
     }
 
+    private val broadcastLock = Any()
+    @Volatile
     private var lastBroadcastTime = 0L
 
     fun broadcastLocalState(
@@ -430,13 +503,17 @@ class RemoteController(
         queue: List<TrackDto>,
         isShuffle: Boolean = false,
         repeatMode: String = "off",
+        volume: Float = 1.0f,
+        isMuted: Boolean = false,
         force: Boolean = false
     ) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastBroadcastTime < 1000L) {
-            return
+        synchronized(broadcastLock) {
+            val now = System.currentTimeMillis()
+            if (!force && now - lastBroadcastTime < 1000L) {
+                return
+            }
+            lastBroadcastTime = now
         }
-        lastBroadcastTime = now
 
         if (currentTrack == null) return
 
@@ -446,8 +523,8 @@ class RemoteController(
             "position_ms" to positionMs,
             "duration_ms" to durationMs,
             "queue" to queue.take(50),
-            "volume" to 1.0,
-            "is_muted" to false,
+            "volume" to volume.coerceIn(0f, 1f),
+            "is_muted" to isMuted,
             "repeat_mode" to repeatMode,
             "is_shuffle" to isShuffle
         )

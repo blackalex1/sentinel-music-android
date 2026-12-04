@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ fun TrackActionDropdown(
     onDownloadTrack: ((TrackDto) -> Unit)? = null,
     onDeleteDownloadedTrack: ((TrackDto) -> Unit)? = null,
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
+    onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -52,7 +54,8 @@ fun TrackActionDropdown(
             onReplaceTrackClick != null ||
             onDownloadTrack != null ||
             onDeleteDownloadedTrack != null ||
-            onDeleteFromServerClick != null
+            onDeleteFromServerClick != null ||
+            onRefreshMetadataClick != null
 
     if (!hasMenu) return
 
@@ -65,11 +68,12 @@ fun TrackActionDropdown(
             )
         }
 
-        DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            modifier = Modifier.background(Color(0xFF24202C))
-        ) {
+        if (menuExpanded) {
+            DropdownMenu(
+                expanded = true,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.background(Color(0xFF24202C))
+            ) {
             if (onPlayNextClick != null) {
                 DropdownMenuItem(
                     text = { Text("Играть следующим", color = Color.White) },
@@ -157,6 +161,23 @@ fun TrackActionDropdown(
                 }
             }
 
+            if (onRefreshMetadataClick != null && track.id > 0 && !track.isPreview) {
+                DropdownMenuItem(
+                    text = { Text("Обновить обложку и текст", color = Color.White) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = Color(0xFF90CAF9)
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRefreshMetadataClick(track)
+                    }
+                )
+            }
+
             if (onDeleteFromServerClick != null) {
                 DropdownMenuItem(
                     text = { Text("Удалить с сервера", color = Color(0xFFFF5252)) },
@@ -172,6 +193,7 @@ fun TrackActionDropdown(
                         onDeleteFromServerClick(track)
                     }
                 )
+            }
             }
         }
     }

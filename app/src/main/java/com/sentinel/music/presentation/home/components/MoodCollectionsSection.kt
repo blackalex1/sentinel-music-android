@@ -3,6 +3,7 @@ package com.sentinel.music.presentation.home.components
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -11,16 +12,26 @@ import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.home.models.DEFAULT_HOME_MOODS
 import com.sentinel.music.presentation.home.models.HomeMoodItem
+import com.sentinel.music.presentation.main.MoodCountsSummary
 
 @Composable
 fun MoodCollectionsSection(
-    allTracks: List<TrackDto>,
+    moodCounts: MoodCountsSummary? = null,
+    allTracks: List<TrackDto> = emptyList(),
     moods: List<HomeMoodItem> = DEFAULT_HOME_MOODS,
     onMoodClick: (String) -> Unit,
     onPlayMoodMix: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (moods.size < 4) return
+
+    val resolvedCounts = remember(moodCounts, allTracks, moods) {
+        if (moodCounts != null) {
+            moods.take(4).map { mood -> moodCounts.countFor(mood.key) }
+        } else {
+            moods.take(4).map { mood -> allTracks.count { it.matchesMood(mood.key) } }
+        }
+    }
 
     Column(modifier = modifier.padding(top = 8.dp, bottom = 8.dp)) {
         Text(
@@ -43,14 +54,14 @@ fun MoodCollectionsSection(
         ) {
             MoodCollectionCard(
                 mood = moods[0],
-                count = allTracks.count { it.matchesMood(moods[0].key) },
+                count = resolvedCounts[0],
                 modifier = Modifier.weight(1f),
                 onClick = { onMoodClick(moods[0].key) },
                 onPlayClick = { onPlayMoodMix(moods[0].key) }
             )
             MoodCollectionCard(
                 mood = moods[1],
-                count = allTracks.count { it.matchesMood(moods[1].key) },
+                count = resolvedCounts[1],
                 modifier = Modifier.weight(1f),
                 onClick = { onMoodClick(moods[1].key) },
                 onPlayClick = { onPlayMoodMix(moods[1].key) }
@@ -65,14 +76,14 @@ fun MoodCollectionsSection(
         ) {
             MoodCollectionCard(
                 mood = moods[2],
-                count = allTracks.count { it.matchesMood(moods[2].key) },
+                count = resolvedCounts[2],
                 modifier = Modifier.weight(1f),
                 onClick = { onMoodClick(moods[2].key) },
                 onPlayClick = { onPlayMoodMix(moods[2].key) }
             )
             MoodCollectionCard(
                 mood = moods[3],
-                count = allTracks.count { it.matchesMood(moods[3].key) },
+                count = resolvedCounts[3],
                 modifier = Modifier.weight(1f),
                 onClick = { onMoodClick(moods[3].key) },
                 onPlayClick = { onPlayMoodMix(moods[3].key) }

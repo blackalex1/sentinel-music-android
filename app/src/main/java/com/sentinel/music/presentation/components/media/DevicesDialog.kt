@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,13 +26,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.sentinel.music.data.model.PartyInfoDto
 import com.sentinel.music.data.model.RemoteDeviceDto
 
 @Composable
 fun DevicesDialog(
     availableDevices: List<RemoteDeviceDto>,
     activeDevice: RemoteDeviceDto?,
+    partyInfo: PartyInfoDto? = null,
     onSelectDevice: (RemoteDeviceDto?) -> Unit,
+    onCreateParty: () -> Unit = {},
+    onJoinParty: () -> Unit = {},
+    onLeaveParty: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
@@ -139,7 +145,95 @@ fun DevicesDialog(
                         )
                     }
 
-                    // 3. Подсказка, если ПК не обнаружен
+                    // 3. Party Mode (Совместное прослушивание)
+                    item {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF231D30),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3E2D59))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Groups,
+                                        contentDescription = null,
+                                        tint = Color(0xFFBB86FC),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Party Mode",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                    if (partyInfo != null) {
+                                        Spacer(Modifier.weight(1f))
+                                        Text(
+                                            text = "${partyInfo.safeMembers.size} уч.",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF1DB954),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                if (partyInfo != null) {
+                                    val trackLine = partyInfo.currentTrack?.let { "${it.safeArtist} — ${it.safeTitle}" } ?: "Нет трека"
+                                    Text(
+                                        text = "${partyInfo.name} • $trackLine",
+                                        fontSize = 12.sp,
+                                        color = Color.LightGray,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = onJoinParty,
+                                            modifier = Modifier.weight(1f),
+                                            contentPadding = PaddingValues(vertical = 6.dp)
+                                        ) {
+                                            Text("Синхр.", fontSize = 12.sp)
+                                        }
+                                        Button(
+                                            onClick = onLeaveParty,
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF6679)),
+                                            contentPadding = PaddingValues(vertical = 6.dp)
+                                        ) {
+                                            Text("Выйти", fontSize = 12.sp, color = Color.Black)
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Слушайте треки синхронно с другими вашими устройствами.",
+                                        fontSize = 12.sp,
+                                        color = Color.Gray
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(
+                                            onClick = onCreateParty,
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF8A2BE2))
+                                        ) {
+                                            Text("Создать", fontSize = 12.sp, color = Color.White)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onJoinParty,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Войти", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Подсказка, если ПК не обнаружен
                     if (availableDevices.isEmpty()) {
                         item {
                             Surface(
@@ -253,222 +347,6 @@ private fun DeviceItemRow(
                     tint = Color(0xFF1DB954),
                     modifier = Modifier.size(22.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun StartupDeviceDialog(
-    pcDevice: RemoteDeviceDto,
-    onPlayOnPc: () -> Unit,
-    onPlayOnPhone: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = Color(0xFF1E1A26),
-            tonalElevation = 8.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(22.dp)
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF8A2BE2).copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Computer,
-                                contentDescription = null,
-                                tint = Color(0xFFBB86FC),
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "SENTINEL CONNECT",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFBB86FC),
-                                letterSpacing = 1.sp
-                            )
-                            Text(
-                                text = "Компьютер в сети",
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Закрыть",
-                            tint = Color.Gray
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                // Info banner
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF272134)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1DB954))
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = pcDevice.name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            val playingInfo = if (pcDevice.isPlaying && pcDevice.currentTrack != null) {
-                                "Сейчас играет: ${pcDevice.currentTrack.artist} - ${pcDevice.currentTrack.title}"
-                            } else {
-                                "Онлайн и готов к воспроизведению"
-                            }
-                            Text(
-                                text = playingInfo,
-                                fontSize = 12.sp,
-                                color = Color.LightGray
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                Text(
-                    text = "Где вы хотите воспроизводить музыку?",
-                    fontSize = 13.sp,
-                    color = Color.LightGray,
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-
-                // Option 1: Play on PC
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFF8A2BE2).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                        .clickable { onPlayOnPc() },
-                    color = Color(0xFF8A2BE2).copy(alpha = 0.12f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF8A2BE2).copy(alpha = 0.3f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Computer,
-                                contentDescription = null,
-                                tint = Color(0xFFBB86FC),
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Воспроизводить на ПК",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Телефон работает как пульт управления",
-                                fontSize = 11.sp,
-                                color = Color.LightGray
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // Option 2: Play on Phone
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, Color(0xFF2C2638), RoundedCornerShape(14.dp))
-                        .clickable { onPlayOnPhone() },
-                    color = Color(0xFF241F30)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF332B45)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Smartphone,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Слушать на телефоне",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White
-                            )
-                            Text(
-                                text = "Через динамик или наушники этого устройства",
-                                fontSize = 11.sp,
-                                color = Color.Gray
-                            )
-                        }
-                    }
-                }
             }
         }
     }

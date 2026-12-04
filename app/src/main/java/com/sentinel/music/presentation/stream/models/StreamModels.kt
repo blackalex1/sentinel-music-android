@@ -54,13 +54,6 @@ val STREAM_MOODS = listOf(
         icon = Icons.Filled.WaterDrop,
         gradientColors = listOf(Color(0xFF4B6CB7), Color(0xFF182848)),
         accentColor = Color(0xFF4B6CB7)
-    ),
-    StreamMood(
-        id = "focus",
-        title = "Концентрация",
-        icon = Icons.Filled.Psychology,
-        gradientColors = listOf(Color(0xFF00B4DB), Color(0xFF0083B0)),
-        accentColor = Color(0xFF00B4DB)
     )
 )
 

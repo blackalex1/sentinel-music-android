@@ -4,6 +4,7 @@ import android.content.Context
 import com.google.gson.Gson
 import com.sentinel.music.data.api.MusicApiService
 import com.sentinel.music.data.api.LyricsResponse
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.domain.models.LyricLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,7 +15,7 @@ class LyricsRepository(
     private val context: Context,
     private val api: MusicApiService,
     private val offlineManager: OfflineManager,
-    private val gson: Gson = Gson()
+    private val gson: Gson = SentinelGson.gson
 ) {
     // Оперативная память (для текущей сессии без записи на диск)
     private val memoryCache = ConcurrentHashMap<Int, List<LyricLine>>()
@@ -76,10 +77,20 @@ class LyricsRepository(
 
                 return@withContext result
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
         }
 
         emptyList()
+    }
+
+    fun invalidateTrack(trackId: Int) {
+        memoryCache.remove(trackId)
+        val cacheFile = File(lyricsOfflineDir, "$trackId.json")
+        if (cacheFile.exists()) {
+            cacheFile.delete()
+        }
     }
 }

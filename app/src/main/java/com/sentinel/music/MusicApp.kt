@@ -1,34 +1,39 @@
 package com.sentinel.music
 
 import android.app.Application
-import javax.net.ssl.HttpsURLConnection
-import com.sentinel.music.data.api.NetworkClient
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.sentinel.music.data.api.NetworkClient
+import com.sentinel.music.data.session.SessionManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MusicApp : Application(), ImageLoaderFactory {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
-
-        // Разрешаем подключение HttpsURLConnection (ExoPlayer и MediaSession/Notification)
-        // к серверам в локальной сети/LAN, даже если SSL-сертификат выдан на публичный домен
-        val defaultVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
-        // nosemgrep: android-kotlin-insecure-ssl, improper-certificate-validation
-        HttpsURLConnection.setDefaultHostnameVerifier { hostname, session ->
-            if (defaultVerifier.verify(hostname, session)) {
-                true
-            } else {
-                NetworkClient.isLocalOrPrivateHost(hostname)
-            }
+        NetworkClient.init(SessionManager(applicationContext))
+        // Прогреваем DiskLruCache ImageLoader заранее в фоне, чтобы избежать contention при первом скролле
+        appScope.launch {
+            runCatching { Coil.imageLoader(this@MusicApp).diskCache }
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .okHttpClient { NetworkClient.sharedOkHttpClient }
+            // Ограничиваем параллелизм сети и JPEG-декодеров при быстром скролле списков
+            .fetcherDispatcher(Dispatchers.IO.limitedParallelism(4))
+            .decoderDispatcher(Dispatchers.Default.limitedParallelism(2))
             .components {
                 add(SvgDecoder.Factory())
             }

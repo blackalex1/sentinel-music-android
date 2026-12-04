@@ -1,5 +1,10 @@
 package com.sentinel.music.presentation.main
 
+import androidx.compose.runtime.Immutable
+import com.sentinel.music.data.model.PartyInfoDto
+import com.sentinel.music.data.model.PlaylistDetailsDto
+import com.sentinel.music.data.model.PlaylistDto
+import com.sentinel.music.data.model.SmartPlaylistDto
 import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.domain.models.LyricLine
 import com.sentinel.music.player.EqualizerState
@@ -16,6 +21,13 @@ enum class TrackFilterMode(val label: String, val moodKey: String? = null) {
     MOOD_SAD("🌧️ Грустное", "sad")
 }
 
+enum class TrackSortOrder(val label: String, val apiParam: String) {
+    RECENT("Недавние", "recent"),
+    OLDEST("Старые", "oldest"),
+    TITLE("По названию", "title"),
+    ARTIST("По исполнителю", "artist")
+}
+
 enum class PlaybackRepeatMode(val title: String) {
     OFF("Повтор выключен"),
     ALL("Повторять все"),
@@ -27,11 +39,31 @@ enum class SearchTab(val title: String) {
     NEW_TRACKS("Новые треки")
 }
 
+@Immutable
+data class MoodCountsSummary(
+    val energy: Int = 0,
+    val chill: Int = 0,
+    val happy: Int = 0,
+    val sad: Int = 0
+) {
+    fun countFor(key: String): Int = when (key) {
+        "energy" -> energy
+        "chill" -> chill
+        "happy" -> happy
+        "sad" -> sad
+        else -> 0
+    }
+}
+
+@Immutable
 data class MainUiState(
     val selectedTab: MainTab = MainTab.HOME,
     val tracks: List<TrackDto> = emptyList(),
+    val moodCounts: MoodCountsSummary = MoodCountsSummary(),
     val totalServerTracksCount: Int = 0,
     val recentTracks: List<TrackDto> = emptyList(),
+    val isLoadingMoreRecents: Boolean = false,
+    val hasMoreRecents: Boolean = true,
     val currentTrack: TrackDto? = null,
     val queue: List<TrackDto> = emptyList(),
     val isPlaying: Boolean = false,
@@ -47,6 +79,7 @@ data class MainUiState(
     val isLoadingTracks: Boolean = false,
     val errorMessage: String? = null,
     val trackFilter: TrackFilterMode = TrackFilterMode.ALL,
+    val trackSortOrder: TrackSortOrder = TrackSortOrder.RECENT,
     val trackSearchQuery: String = "",
     val searchTab: SearchTab = SearchTab.LIBRARY,
     val searchResults: List<TrackDto> = emptyList(),
@@ -55,6 +88,7 @@ data class MainUiState(
     val isSearchingNewCandidates: Boolean = false,
     val repeatMode: PlaybackRepeatMode = PlaybackRepeatMode.OFF,
     val isShuffleEnabled: Boolean = false,
+    val isMuted: Boolean = false,
     val isLoudnessNormalizationEnabled: Boolean = true,
     val loudnessTargetLufs: Float = -14.0f,
     val currentLimiterMode: String = "soft",
@@ -79,8 +113,15 @@ data class MainUiState(
     val hasPc: Boolean = false,
     val isPcOnline: Boolean = false,
     val discoveredPc: com.sentinel.music.data.model.RemoteDeviceDto? = null,
-    val showStartupDeviceChooser: Boolean = false,
     val isPcPlaybackHandoffEnabled: Boolean = true,
     val currentUsername: String = "",
-    val isCurrentUserAdmin: Boolean = false
+    val isCurrentUserAdmin: Boolean = false,
+    val downloadingCandidateIds: Set<String> = emptySet(),
+    val downloadedCandidateIds: Set<String> = emptySet(),
+    val playlists: List<PlaylistDto> = emptyList(),
+    val smartPlaylists: List<SmartPlaylistDto> = emptyList(),
+    val selectedPlaylistDetails: PlaylistDetailsDto? = null,
+    val isLoadingPlaylists: Boolean = false,
+    val playlistsError: String? = null,
+    val partyInfo: PartyInfoDto? = null
 )

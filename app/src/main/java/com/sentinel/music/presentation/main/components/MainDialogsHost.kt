@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.zIndex
@@ -50,12 +52,13 @@ fun MainDialogsHost(
         exit = slideOutVertically(targetOffsetY = { it }),
         modifier = Modifier.zIndex(10f)
     ) {
+        val liveProgressMs by viewModel.liveProgressMs.collectAsState()
         ExpandedPlayerModal(
             track = state.currentTrack,
             isPlaying = state.isPlaying,
             isLiked = state.isLiked,
             isDisliked = state.isDisliked,
-            currentProgressMs = state.currentProgressMs,
+            currentProgressMs = liveProgressMs,
             durationMs = state.durationMs,
             lyrics = state.lyrics,
             serverUrl = serverUrl,
@@ -98,18 +101,34 @@ fun MainDialogsHost(
             onSeek = { seekPosMs -> viewModel.seekTo(seekPosMs) },
             onAddToPlaylistClick = onAddToPlaylistClick,
             onOpenQueue = onOpenQueue,
-            onReplaceTrack = onReplaceTrack,
+            onReplaceTrack = if (state.isCurrentUserAdmin) onReplaceTrack else null,
             activeDeviceName = state.activeDevice?.name,
             onOpenDevices = { viewModel.openDevicesDialog() }
         )
     }
 
-    // Диалог выбора устройства воспроизведения (Sentinel Connect)
+    // Диалог выбора устройства воспроизведения (Sentinel Connect + Party Mode)
     if (state.isDevicesDialogOpen) {
         DevicesDialog(
             availableDevices = state.availableDevices,
             activeDevice = state.activeDevice,
+            partyInfo = state.partyInfo,
             onSelectDevice = { viewModel.selectPlaybackDevice(it) },
+            onCreateParty = {
+                viewModel.createParty { _, msg ->
+                    msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                }
+            },
+            onJoinParty = {
+                viewModel.joinParty { _, msg ->
+                    msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                }
+            },
+            onLeaveParty = {
+                viewModel.leaveParty { _, msg ->
+                    msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                }
+            },
             onDismiss = { viewModel.closeDevicesDialog() }
         )
     }

@@ -388,7 +388,11 @@ fun LoudnessDialog(
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Text(
-                    text = "Предотвращает перегрузку и клиппинг при усилении эквалайзера",
+                    text = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        "Локальный аппаратный DSP-лимитер (Android 9+) и синхронизация с ПК"
+                    } else {
+                        "Для локального аудио требуется Android 9+ (синхронизация с ПК активна)"
+                    },
                     fontSize = 11.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(bottom = 8.dp)

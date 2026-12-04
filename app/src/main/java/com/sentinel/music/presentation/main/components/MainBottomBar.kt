@@ -9,6 +9,7 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.media.MiniPlayer
 import com.sentinel.music.presentation.navigation.AppBottomNavigation
 import com.sentinel.music.presentation.navigation.MainTab
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MainBottomBar(
@@ -28,6 +29,7 @@ fun MainBottomBar(
     onNext: () -> Unit,
     onPrev: () -> Unit,
     onTabSelected: (MainTab) -> Unit,
+    progressMsFlow: StateFlow<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.background(Color(0xFF141218))) {
@@ -47,7 +49,8 @@ fun MainBottomBar(
                 onNext = onNext,
                 onPrev = onPrev,
                 activeDeviceName = activeDeviceName,
-                onOpenDevices = null
+                onOpenDevices = null,
+                progressMsFlow = progressMsFlow
             )
         }
 

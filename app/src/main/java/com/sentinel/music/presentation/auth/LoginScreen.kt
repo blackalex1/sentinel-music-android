@@ -11,8 +11,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import com.sentinel.music.data.model.AuthRequest
+import com.sentinel.music.data.api.CertPinInfo
 import com.sentinel.music.data.api.NetworkClient
+import com.sentinel.music.data.model.AuthRequest
 import com.sentinel.music.data.session.SessionManager
 import com.sentinel.music.presentation.auth.components.AuthHeader
 import com.sentinel.music.presentation.auth.components.AuthModeToggle
@@ -41,6 +42,7 @@ fun LoginScreen(
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var showCameraScanner by remember { mutableStateOf(false) }
     var showManualQrDialog by remember { mutableStateOf(false) }
+    var pendingTofuCert by remember { mutableStateOf<CertPinInfo?>(null) }
 
     fun performAuth() {
         errorMessage = null
@@ -52,7 +54,11 @@ fun LoginScreen(
         val cleanPass = password.trim()
 
         if (cleanUrl.isBlank()) {
-            errorMessage = "Укажите адрес сервера (например http://10.0.2.2:8000)"
+            errorMessage = "Укажите адрес сервера (например https://192.168.1.10:8000)"
+            return
+        }
+        if (cleanUrl.startsWith("http://", ignoreCase = true) && !com.sentinel.music.BuildConfig.DEBUG) {
+            errorMessage = "Открытый HTTP отключен в релизной сборке. Используйте HTTPS (самоподписанный сертификат можно подтвердить по SHA-256)."
             return
         }
         if (cleanUser.length < 3) {
@@ -67,7 +73,7 @@ fun LoginScreen(
         isLoading = true
         coroutineScope.launch {
             try {
-                val probeApi = NetworkClient.createProbeService(cleanUrl)
+                val probeApi = NetworkClient.createProbeService(cleanUrl, sessionManager)
                 val req = AuthRequest(username = cleanUser, password = cleanPass, deviceName = "Android App")
 
                 val response = withContext(Dispatchers.IO) {
@@ -92,12 +98,26 @@ fun LoginScreen(
                     errorMessage = "Сервер не вернул токен сессии"
                 }
             } catch (e: Exception) {
+                val certErr = NetworkClient.findUntrustedCertError(e)
+                val hostHint = runCatching { java.net.URI.create(cleanUrl).host.orEmpty() }.getOrDefault("")
+                val fallbackRejected = if (certErr == null && hostHint.isNotBlank()) {
+                    NetworkClient.consumeRejectedCert(hostHint)
+                } else {
+                    certErr?.certInfo
+                }
+                if (fallbackRejected != null) {
+                    pendingTofuCert = fallbackRejected
+                    return@launch
+                }
+
                 val msg = e.localizedMessage ?: "Ошибка сети"
                 errorMessage = when {
                     msg.contains("401", ignoreCase = true) -> "Неверный логин или пароль"
                     msg.contains("400", ignoreCase = true) -> "Пользователь уже существует или неверные данные"
+                    msg.contains("CLEARTEXT communication", ignoreCase = true) ->
+                        "Открытый HTTP запрещен политикой безопасности. Используйте https://."
                     msg.contains("Failed to connect", ignoreCase = true) || msg.contains("Connection refused", ignoreCase = true) ->
-                        "Не удалось подключиться к серверу $cleanUrl. Проверьте IP и запущен ли Docker/сервер."
+                        "Не удалось подключиться к серверу $cleanUrl. Проверьте IP и запущен ли сервер."
                     else -> "Ошибка подключения: $msg"
                 }
             } finally {
@@ -115,15 +135,18 @@ fun LoginScreen(
                 val token = json.optString("token", "")
                 val user = json.optString("username", "SentinelUser")
                 val isAdmin = json.optBoolean("is_admin", false)
+                val certPin = json.optString("cert_sha256", "").ifBlank { json.optString("sha256", "") }
 
                 if (url.isNotBlank() && token.isNotBlank()) {
+                    if (certPin.isNotBlank()) {
+                        sessionManager.trustCertPinForUrl(url, certPin)
+                    }
                     sessionManager.saveSession(url, token, user, isAdmin)
                     onLoginSuccess()
                     return
                 }
             } else if (trimmed.length > 20 && !trimmed.contains(" ") && !trimmed.startsWith("{")) {
-                // Прямой ввод скопированного токена сессии
-                val fallbackUrl = serverUrl.trim().removeSuffix("/").ifEmpty { "http://10.0.2.2:8000" }
+                val fallbackUrl = serverUrl.trim().removeSuffix("/").ifEmpty { "https://10.0.2.2:8000" }
                 sessionManager.saveSession(fallbackUrl, trimmed, "SentinelUser", true)
                 onLoginSuccess()
                 return
@@ -211,6 +234,25 @@ fun LoginScreen(
                 showManualQrDialog = false
                 handleQrPayload(payload)
             }
+        )
+    }
+
+    val certToConfirm = pendingTofuCert
+    if (certToConfirm != null) {
+        com.sentinel.music.presentation.components.security.TofuCertificateDialog(
+            certInfo = certToConfirm,
+            confirmText = "Доверять и войти",
+            onConfirm = {
+                val cleanTarget = serverUrl.trim().removeSuffix("/")
+                if (cleanTarget.isNotBlank()) {
+                    sessionManager.trustCertPinForUrl(cleanTarget, certToConfirm.sha256Hex)
+                }
+                sessionManager.trustCertPin(certToConfirm.host, certToConfirm.port, certToConfirm.sha256Hex)
+                com.sentinel.music.data.api.NetworkClient.onCertPinUpdated(certToConfirm.host)
+                pendingTofuCert = null
+                performAuth()
+            },
+            onDismiss = { pendingTofuCert = null }
         )
     }
 }

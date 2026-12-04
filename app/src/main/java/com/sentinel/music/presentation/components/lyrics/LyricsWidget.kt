@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -21,7 +22,6 @@ import androidx.compose.ui.unit.sp
 import com.sentinel.music.domain.models.LyricLine
 import com.sentinel.music.domain.usecase.SyncLyricsUseCase
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun LyricsWidget(
@@ -33,7 +33,7 @@ fun LyricsWidget(
 ) {
     val syncUseCase = remember { SyncLyricsUseCase() }
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
+    val centerOffsetPx = with(LocalDensity.current) { -100.dp.roundToPx() }
 
     // Плавное локальное время
     var smoothTimeMs by remember { mutableLongStateOf(currentProgressMs) }
@@ -59,14 +59,12 @@ fun LyricsWidget(
     }
 
     // Автоматическая плавная прокрутка к активной строке по центру экрана
-    LaunchedEffect(activeIndex) {
+    LaunchedEffect(activeIndex, centerOffsetPx) {
         if (activeIndex >= 0) {
-            coroutineScope.launch {
-                listState.animateScrollToItem(
-                    index = activeIndex,
-                    scrollOffset = -250 // Центрируем строку
-                )
-            }
+            listState.animateScrollToItem(
+                index = activeIndex,
+                scrollOffset = centerOffsetPx
+            )
         }
     }
 
@@ -93,7 +91,7 @@ fun LyricsWidget(
         itemsIndexed(lyrics, key = { _, item -> item.id }) { index, line ->
             val isActive = index == activeIndex
             val scale by animateFloatAsState(
-                targetValue = if (isActive) 1.08f else 0.95f,
+                targetValue = if (isActive) 1.12f else 0.90f,
                 animationSpec = tween(durationMillis = 300),
                 label = "scale"
             )
@@ -105,7 +103,7 @@ fun LyricsWidget(
 
             Text(
                 text = line.text,
-                fontSize = if (isActive) 24.sp else 18.sp,
+                fontSize = 20.sp,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                 color = if (isActive) Color.White else Color.LightGray,
                 textAlign = TextAlign.Center,

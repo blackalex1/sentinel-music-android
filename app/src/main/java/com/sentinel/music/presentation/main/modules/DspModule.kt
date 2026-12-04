@@ -38,10 +38,72 @@ class DspModule(
     }
 
     fun setLimiterMode(mode: String) {
-        uiStateFlow.update { it.copy(currentLimiterMode = mode) }
+        equalizerManager.setLimiterMode(mode)
+        uiStateFlow.update { it.copy(currentLimiterMode = equalizerManager.state.value.limiterMode) }
         if (uiStateFlow.value.activeDevice != null) {
-            remoteController.setLimiter(mode = mode)
+            remoteController.setLimiter(mode = equalizerManager.state.value.limiterMode)
         }
+    }
+
+    val isLimiterHardwareSupported: Boolean
+        get() = equalizerManager.isLimiterHardwareSupported
+
+    /**
+     * Применяет входящую remote-команду SET_EQUALIZER (без циклической отправки обратно на сервер).
+     */
+    fun applyInboundEqualizer(payload: com.google.gson.JsonObject?) {
+        if (payload == null) return
+        if (payload.get("reset")?.asBoolean == true) {
+            equalizerManager.resetToFlat()
+            return
+        }
+        if (payload.has("enabled") && !payload.get("enabled").isJsonNull) {
+            equalizerManager.setEnabled(payload.get("enabled").asBoolean)
+        }
+        val preset = payload.get("preset")?.takeIf { !it.isJsonNull }?.asString
+        if (!preset.isNullOrBlank()) {
+            equalizerManager.setPreset(preset)
+        }
+        val bandIdx = payload.get("band_index")?.takeIf { !it.isJsonNull }?.asInt
+        val levelDb = payload.get("level_db")?.takeIf { !it.isJsonNull }?.asFloat
+        if (bandIdx != null && levelDb != null) {
+            equalizerManager.setBandLevel(bandIdx, levelDb)
+        }
+        val bandsArr = payload.getAsJsonArray("bands")
+        if (bandsArr != null) {
+            for (i in 0 until bandsArr.size()) {
+                val lvl = runCatching { bandsArr[i].asFloat }.getOrNull() ?: continue
+                equalizerManager.setBandLevel(i, lvl)
+            }
+        }
+        val bassBoost = payload.get("bass_boost")?.takeIf { !it.isJsonNull }?.asInt
+        if (bassBoost != null) {
+            equalizerManager.setBassBoost(bassBoost)
+        }
+    }
+
+    /**
+     * Применяет входящую remote-команду SET_LIMITER к локальному аудио-движку.
+     */
+    fun applyInboundLimiter(payload: com.google.gson.JsonObject?) {
+        if (payload == null) return
+        val mode = payload.get("mode")?.takeIf { !it.isJsonNull }?.asString
+        val loudnessEnabled = payload.get("loudness_enabled")?.takeIf { !it.isJsonNull }?.asBoolean
+        val targetLufs = payload.get("target_lufs")?.takeIf { !it.isJsonNull }?.asFloat
+
+        if (loudnessEnabled != null) {
+            sessionManager.isLoudnessNormalizationEnabled = loudnessEnabled
+            uiStateFlow.update { it.copy(isLoudnessNormalizationEnabled = loudnessEnabled) }
+        }
+        if (targetLufs != null) {
+            sessionManager.loudnessTargetLufs = targetLufs
+            uiStateFlow.update { it.copy(loudnessTargetLufs = targetLufs) }
+        }
+        if (!mode.isNullOrBlank()) {
+            equalizerManager.setLimiterMode(mode)
+            uiStateFlow.update { it.copy(currentLimiterMode = equalizerManager.state.value.limiterMode) }
+        }
+        applyVolumeGain(uiStateFlow.value.currentTrack?.gainDb)
     }
 
     fun setEqualizerEnabled(enabled: Boolean) {

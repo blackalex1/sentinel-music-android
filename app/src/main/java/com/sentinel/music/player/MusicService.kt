@@ -29,6 +29,8 @@ import com.google.common.util.concurrent.SettableFuture
 import com.sentinel.music.MainActivity
 import com.sentinel.music.R
 import com.sentinel.music.data.api.NetworkClient
+import com.sentinel.music.data.model.RemoteCommandRequest
+import com.sentinel.music.data.remote.RemoteController
 import com.sentinel.music.data.session.SessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,7 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+@OptIn(UnstableApi::class)
 class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -63,12 +66,13 @@ class MusicService : MediaSessionService() {
         const val ACTION_REACTIONS_CHANGED = "com.sentinel.music.ACTION_REACTIONS_CHANGED"
         const val ACTION_SYNC_REMOTE_STATE = "com.sentinel.music.ACTION_SYNC_REMOTE_STATE"
         const val ACTION_CLEAR_REMOTE_STATE = "com.sentinel.music.ACTION_CLEAR_REMOTE_STATE"
+        const val EXTRA_REMOTE_HANDLED_BY_SERVICE = "EXTRA_REMOTE_HANDLED_BY_SERVICE"
     }
 
     private var rawPlayer: ExoPlayer? = null
     private var isRemoteMode: Boolean = false
+    private var remoteDeviceId: String? = null
     private var remoteIsPlaying: Boolean = false
-    private var isSyncingRemoteState: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remoteTrackMediaItem: MediaItem? = null
     private var remotePositionMs: Long = 0L
@@ -76,6 +80,33 @@ class MusicService : MediaSessionService() {
     private var forwardingPlayer: ForwardingPlayer? = null
     private val sessionListeners = mutableListOf<Player.Listener>()
     private var remoteTimeline: androidx.media3.common.Timeline = androidx.media3.common.Timeline.EMPTY
+
+    private fun dispatchRemoteNotificationCommand(command: String, payload: Map<String, Any?>? = null): Boolean {
+        val targetId = remoteDeviceId ?: return false
+        val activeRc = RemoteController.activeInstance
+        if (activeRc != null && activeRc.isConnected.value) {
+            activeRc.sendCommandTo(targetId, command, payload)
+        } else {
+            serviceScope.launch {
+                runCatching {
+                    val sm = SessionManager(this@MusicService)
+                    if (sm.isLoggedIn && sm.serverUrl.isNotBlank()) {
+                        val api = NetworkClient.createApiService(sm)
+                        api.sendRemoteCommand(
+                            RemoteCommandRequest(
+                                targetDeviceId = targetId,
+                                command = command.uppercase(),
+                                payload = payload
+                            )
+                        )
+                    }
+                }.onFailure { e ->
+                    android.util.Log.w("MusicService", "Ошибка фоновой команды $command: ${e.message}")
+                }
+            }
+        }
+        return true
+    }
 
     @OptIn(UnstableApi::class)
     private fun createNotificationButtons(isLiked: Boolean, isDisliked: Boolean): List<CommandButton> {
@@ -255,6 +286,7 @@ class MusicService : MediaSessionService() {
                         val isDisliked = args.getBoolean("IS_DISLIKED", false)
                         val posMs = args.getLong("POSITION_MS", 0L)
                         val durMs = args.getLong("DURATION_MS", 0L)
+                        val devId = args.getString("DEVICE_ID", null)
                         val devName = args.getString("DEVICE_NAME", "")
 
                         setRemotePlaybackState(
@@ -267,7 +299,8 @@ class MusicService : MediaSessionService() {
                             isLiked = isLiked,
                             isDisliked = isDisliked,
                             positionMs = posMs,
-                            durationMs = durMs
+                            durationMs = durMs,
+                            deviceId = devId
                         )
                     }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -296,6 +329,16 @@ class MusicService : MediaSessionService() {
                                     }
                                     session.broadcastCustomCommand(SessionCommand(ACTION_REACTIONS_CHANGED, Bundle.EMPTY), reactionArgs)
                                     sendBroadcast(Intent(ACTION_REACTIONS_CHANGED).setPackage(packageName).putExtras(reactionArgs))
+                                    if (isRemoteMode) {
+                                        dispatchRemoteNotificationCommand(
+                                            "SET_REACTION",
+                                            mapOf(
+                                                "track_id" to currentMediaId,
+                                                "is_liked" to res.isLiked,
+                                                "is_disliked" to res.isDisliked
+                                            )
+                                        )
+                                    }
                                 }
                             } catch (e: Exception) {
                                 e.printStackTrace()
@@ -317,6 +360,16 @@ class MusicService : MediaSessionService() {
                                     }
                                     session.broadcastCustomCommand(SessionCommand(ACTION_REACTIONS_CHANGED, Bundle.EMPTY), reactionArgs)
                                     sendBroadcast(Intent(ACTION_REACTIONS_CHANGED).setPackage(packageName).putExtras(reactionArgs))
+                                    if (isRemoteMode) {
+                                        dispatchRemoteNotificationCommand(
+                                            "SET_REACTION",
+                                            mapOf(
+                                                "track_id" to currentMediaId,
+                                                "is_liked" to res.isLiked,
+                                                "is_disliked" to res.isDisliked
+                                            )
+                                        )
+                                    }
                                     session.player.seekToNextMediaItem()
                                 }
                             } catch (e: Exception) {
@@ -341,121 +394,122 @@ class MusicService : MediaSessionService() {
         isLiked: Boolean,
         isDisliked: Boolean,
         positionMs: Long,
-        durationMs: Long
+        durationMs: Long,
+        deviceId: String? = remoteDeviceId
     ) {
-        isSyncingRemoteState = true
+        if (!deviceId.isNullOrBlank()) {
+            remoteDeviceId = deviceId
+        }
+        val extras = Bundle().apply {
+            putBoolean("IS_LIKED", isLiked)
+            putBoolean("IS_DISLIKED", isDisliked)
+        }
+        val mediaMetadata = androidx.media3.common.MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist)
+            .setAlbumTitle(album)
+            .setArtworkUri(if (coverUrl.isNotBlank()) Uri.parse(coverUrl) else null)
+            .setDisplayTitle(title)
+            .setExtras(extras)
+            .build()
+
+        val remoteItem = MediaItem.Builder()
+            .setMediaId(trackId.toString())
+            .setMediaMetadata(mediaMetadata)
+            .build()
+
+        val itemChanged = remoteTrackMediaItem?.mediaId != remoteItem.mediaId
+        val playStateChanged = remoteIsPlaying != isPlaying || !isRemoteMode
+
+        val durUs = if (durationMs > 0) durationMs * 1000L else androidx.media3.common.C.TIME_UNSET
+        remoteTimeline = SinglePeriodTimeline(
+            durUs,
+            durUs,
+            0L,
+            0L,
+            /* isSeekable = */ true,
+            /* isDynamic = */ false,
+            /* useLiveConfiguration = */ false,
+            null,
+            remoteItem
+        )
+
+        isRemoteMode = true
+        remoteTrackMediaItem = remoteItem
+        remoteIsPlaying = isPlaying
+        remotePositionMs = positionMs
+        remoteDurationMs = durationMs
+
+        // Локальный плеер ставим на паузу, чтобы звук шел только с удаленного устройства
         try {
-            val extras = Bundle().apply {
-                putBoolean("IS_LIKED", isLiked)
-                putBoolean("IS_DISLIKED", isDisliked)
+            rawPlayer?.pause()
+        } catch (_: Exception) {}
+
+        val listenersCopy = ArrayList(sessionListeners)
+        val fp = forwardingPlayer ?: rawPlayer
+        if (itemChanged) {
+            for (listener in listenersCopy) {
+                try {
+                    listener.onTimelineChanged(remoteTimeline, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
+                    listener.onMediaItemTransition(remoteItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    listener.onMediaMetadataChanged(mediaMetadata)
+                    listener.onPlaylistMetadataChanged(mediaMetadata)
+                } catch (e: Exception) {
+                    android.util.Log.w("MusicService", "Ошибка слушателя при смене трека: ${e.message}")
+                }
             }
-            val mediaMetadata = androidx.media3.common.MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setArtworkUri(if (coverUrl.isNotBlank()) Uri.parse(coverUrl) else null)
-                .setDisplayTitle(title)
-                .setExtras(extras)
+        }
+
+        if (playStateChanged || itemChanged) {
+            for (listener in listenersCopy) {
+                try {
+                    listener.onPlaybackStateChanged(Player.STATE_READY)
+                    listener.onPlayWhenReadyChanged(isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+                    listener.onIsPlayingChanged(isPlaying)
+                } catch (e: Exception) {
+                    android.util.Log.w("MusicService", "Ошибка слушателя при смене статуса: ${e.message}")
+                }
+            }
+        }
+
+        if (fp != null) {
+            val flagSet = androidx.media3.common.FlagSet.Builder()
+                .add(Player.EVENT_TIMELINE_CHANGED)
+                .add(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                .add(Player.EVENT_MEDIA_METADATA_CHANGED)
+                .add(Player.EVENT_PLAYLIST_METADATA_CHANGED)
+                .add(Player.EVENT_PLAYBACK_STATE_CHANGED)
+                .add(Player.EVENT_PLAY_WHEN_READY_CHANGED)
+                .add(Player.EVENT_IS_PLAYING_CHANGED)
                 .build()
-
-            val remoteItem = MediaItem.Builder()
-                .setMediaId(trackId.toString())
-                .setMediaMetadata(mediaMetadata)
-                .build()
-
-            val itemChanged = remoteTrackMediaItem?.mediaId != remoteItem.mediaId
-            val playStateChanged = remoteIsPlaying != isPlaying || !isRemoteMode
-
-            val durUs = if (durationMs > 0) durationMs * 1000L else androidx.media3.common.C.TIME_UNSET
-            remoteTimeline = SinglePeriodTimeline(
-                durUs,
-                durUs,
-                0L,
-                0L,
-                /* isSeekable = */ true,
-                /* isDynamic = */ false,
-                /* useLiveConfiguration = */ false,
-                null,
-                remoteItem
-            )
-
-            isRemoteMode = true
-            remoteTrackMediaItem = remoteItem
-            remoteIsPlaying = isPlaying
-            remotePositionMs = positionMs
-            remoteDurationMs = durationMs
-
-            // Локальный плеер ставим на паузу, чтобы звук шел только с ПК
-            try {
-                rawPlayer?.pause()
-            } catch (_: Exception) {}
-
-            val listenersCopy = ArrayList(sessionListeners)
-            val fp = forwardingPlayer ?: rawPlayer
-            if (itemChanged) {
-                for (listener in listenersCopy) {
-                    try {
-                        listener.onTimelineChanged(remoteTimeline, Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED)
-                        listener.onMediaItemTransition(remoteItem, Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
-                        listener.onMediaMetadataChanged(mediaMetadata)
-                        listener.onPlaylistMetadataChanged(mediaMetadata)
-                    } catch (e: Exception) {
-                        android.util.Log.w("MusicService", "Ошибка слушателя при смене трека: ${e.message}")
-                    }
+            val events = Player.Events(flagSet)
+            for (listener in listenersCopy) {
+                try {
+                    listener.onEvents(fp, events)
+                } catch (e: Exception) {
+                    android.util.Log.w("MusicService", "Ошибка onEvents: ${e.message}")
                 }
             }
+        }
 
-            if (playStateChanged || itemChanged) {
-                for (listener in listenersCopy) {
-                    try {
-                        listener.onPlaybackStateChanged(Player.STATE_READY)
-                        listener.onPlayWhenReadyChanged(isPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
-                        listener.onIsPlayingChanged(isPlaying)
-                    } catch (e: Exception) {
-                        android.util.Log.w("MusicService", "Ошибка слушателя при смене статуса: ${e.message}")
-                    }
+        mediaSession?.setCustomLayout(createNotificationButtons(isLiked, isDisliked))
+        mediaSession?.let { session ->
+            mainHandler.post {
+                try {
+                    val startInForeground = isPlaying || (isRemoteMode && remoteTrackMediaItem != null)
+                    onUpdateNotification(session, startInForeground)
+                } catch (e: Exception) {
+                    android.util.Log.w("MusicService", "Ошибка обновления уведомления: ${e.message}")
                 }
             }
-
-            if (fp != null) {
-                val flagSet = androidx.media3.common.FlagSet.Builder()
-                    .add(Player.EVENT_TIMELINE_CHANGED)
-                    .add(Player.EVENT_MEDIA_ITEM_TRANSITION)
-                    .add(Player.EVENT_MEDIA_METADATA_CHANGED)
-                    .add(Player.EVENT_PLAYLIST_METADATA_CHANGED)
-                    .add(Player.EVENT_PLAYBACK_STATE_CHANGED)
-                    .add(Player.EVENT_PLAY_WHEN_READY_CHANGED)
-                    .add(Player.EVENT_IS_PLAYING_CHANGED)
-                    .build()
-                val events = Player.Events(flagSet)
-                for (listener in listenersCopy) {
-                    try {
-                        listener.onEvents(fp, events)
-                    } catch (e: Exception) {
-                        android.util.Log.w("MusicService", "Ошибка onEvents: ${e.message}")
-                    }
-                }
-            }
-
-            mediaSession?.setCustomLayout(createNotificationButtons(isLiked, isDisliked))
-            mediaSession?.let { session ->
-                mainHandler.post {
-                    try {
-                        val startInForeground = isPlaying || (isRemoteMode && remoteTrackMediaItem != null)
-                        onUpdateNotification(session, startInForeground)
-                    } catch (e: Exception) {
-                        android.util.Log.w("MusicService", "Ошибка обновления уведомления: ${e.message}")
-                    }
-                }
-            }
-        } finally {
-            mainHandler.postDelayed({ isSyncingRemoteState = false }, 500L)
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun clearRemotePlaybackState() {
         if (!isRemoteMode) return
         isRemoteMode = false
+        remoteDeviceId = null
         remoteTrackMediaItem = null
         remoteTimeline = androidx.media3.common.Timeline.EMPTY
         remoteIsPlaying = false
@@ -748,7 +802,16 @@ class MusicService : MediaSessionService() {
                             Player.DISCONTINUITY_REASON_SEEK
                         )
                     }
-                    sendBroadcast(Intent(ACTION_NOTIFICATION_SEEK).setPackage(packageName).putExtra("POSITION_MS", positionMs))
+                    val handled = dispatchRemoteNotificationCommand(
+                        "SEEK",
+                        mapOf("position_seconds" to positionMs / 1000.0, "position_ms" to positionMs)
+                    )
+                    sendBroadcast(
+                        Intent(ACTION_NOTIFICATION_SEEK)
+                            .setPackage(packageName)
+                            .putExtra("POSITION_MS", positionMs)
+                            .putExtra(EXTRA_REMOTE_HANDLED_BY_SERVICE, handled)
+                    )
                     return
                 }
                 super.seekTo(mediaItemIndex, positionMs)
@@ -762,7 +825,12 @@ class MusicService : MediaSessionService() {
                         l.onIsPlayingChanged(true)
                         l.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
                     }
-                    sendBroadcast(Intent(ACTION_NOTIFICATION_PLAY).setPackage(packageName))
+                    val handled = dispatchRemoteNotificationCommand("PLAY")
+                    sendBroadcast(
+                        Intent(ACTION_NOTIFICATION_PLAY)
+                            .setPackage(packageName)
+                            .putExtra(EXTRA_REMOTE_HANDLED_BY_SERVICE, handled)
+                    )
                     return
                 }
                 super.play()
@@ -770,17 +838,18 @@ class MusicService : MediaSessionService() {
 
             override fun pause() {
                 if (isRemoteMode) {
-                    if (isSyncingRemoteState) {
-                        // Игнорируем паразитные паузы от Media3 во время применения удаленного состояния
-                        return
-                    }
                     remoteIsPlaying = false
                     val listenersCopy = ArrayList(sessionListeners)
                     for (l in listenersCopy) {
                         l.onIsPlayingChanged(false)
                         l.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
                     }
-                    sendBroadcast(Intent(ACTION_NOTIFICATION_PAUSE).setPackage(packageName))
+                    val handled = dispatchRemoteNotificationCommand("PAUSE")
+                    sendBroadcast(
+                        Intent(ACTION_NOTIFICATION_PAUSE)
+                            .setPackage(packageName)
+                            .putExtra(EXTRA_REMOTE_HANDLED_BY_SERVICE, handled)
+                    )
                     return
                 }
                 super.pause()
@@ -838,7 +907,12 @@ class MusicService : MediaSessionService() {
 
             override fun seekToNextMediaItem() {
                 if (isRemoteMode) {
-                    sendBroadcast(Intent(ACTION_NOTIFICATION_NEXT).setPackage(packageName))
+                    val handled = dispatchRemoteNotificationCommand("NEXT")
+                    sendBroadcast(
+                        Intent(ACTION_NOTIFICATION_NEXT)
+                            .setPackage(packageName)
+                            .putExtra(EXTRA_REMOTE_HANDLED_BY_SERVICE, handled)
+                    )
                     return
                 }
                 if (rawPlayer?.hasNextMediaItem() == true) {
@@ -855,7 +929,12 @@ class MusicService : MediaSessionService() {
 
             override fun seekToPreviousMediaItem() {
                 if (isRemoteMode) {
-                    sendBroadcast(Intent(ACTION_NOTIFICATION_PREV).setPackage(packageName))
+                    val handled = dispatchRemoteNotificationCommand("PREV")
+                    sendBroadcast(
+                        Intent(ACTION_NOTIFICATION_PREV)
+                            .setPackage(packageName)
+                            .putExtra(EXTRA_REMOTE_HANDLED_BY_SERVICE, handled)
+                    )
                     return
                 }
                 if ((rawPlayer?.currentPosition ?: 0L) > 3000L) {

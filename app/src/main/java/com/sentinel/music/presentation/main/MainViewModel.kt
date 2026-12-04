@@ -4,9 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.session.MediaController
 import com.sentinel.music.data.api.MusicApiService
+import com.sentinel.music.data.api.NetworkClient
 import com.sentinel.music.data.model.RemoteDeviceDto
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
-import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.sentinel.music.data.remote.RemoteController
 import com.sentinel.music.data.repository.LyricsRepository
@@ -30,6 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Главная ViewModel экрана приложения.
@@ -46,8 +50,8 @@ import kotlinx.coroutines.withContext
 class MainViewModel(
     private val api: MusicApiService,
     private val sessionManager: SessionManager,
-    private val offlineManager: OfflineManager,
-    private val lyricsRepository: LyricsRepository,
+    val offlineManager: OfflineManager,
+    val lyricsRepository: LyricsRepository,
     val remoteController: RemoteController = RemoteController(sessionManager, api)
 ) : ViewModel() {
 
@@ -62,6 +66,7 @@ class MainViewModel(
             downloadingTrackIds = offlineManager.downloadingTrackIds.value,
             isLoudnessNormalizationEnabled = sessionManager.isLoudnessNormalizationEnabled,
             loudnessTargetLufs = sessionManager.loudnessTargetLufs,
+            currentLimiterMode = equalizerManager.state.value.limiterMode,
             isPcPlaybackHandoffEnabled = sessionManager.isPcPlaybackHandoffEnabled,
             currentUsername = sessionManager.username ?: "",
             isCurrentUserAdmin = sessionManager.isAdmin
@@ -112,7 +117,9 @@ class MainViewModel(
         dspModule = dspModule,
         uiStateFlow = _uiState,
         onSyncRemoteState = { remoteModule.syncRemoteStateToService(it) },
-        onStreamNext = { mood, ratio -> streamModule.startStream(mood, ratio) }
+        onStreamNext = { mood, ratio -> streamModule.startStream(mood, ratio) },
+        onRecordTrackPlayed = { track -> streamModule.recordTrackPlayed(track) },
+        onRecordSkippedArtist = { artist -> streamModule.recordSkippedArtist(artist) }
     )
 
     // 5. Модуль реакций (лайки / дизлайки)
@@ -131,6 +138,7 @@ class MainViewModel(
         api = api,
         sessionManager = sessionManager,
         offlineManager = offlineManager,
+        lyricsRepository = lyricsRepository,
         uiStateFlow = _uiState,
         onPlayTrack = { tr, upcoming, fromStream -> playbackModule.playTrack(tr, upcoming, fromStream) },
         onRefreshStorageStats = { downloadStorageModule.refreshStorageStats() }
@@ -149,8 +157,17 @@ class MainViewModel(
         scope = viewModelScope,
         api = api,
         sessionManager = sessionManager,
+        lyricsRepository = lyricsRepository,
         uiStateFlow = _uiState
     )
+
+    // 9. Модуль плейлистов
+    val playlistsModule: com.sentinel.music.presentation.main.modules.PlaylistsModule =
+        com.sentinel.music.presentation.main.modules.PlaylistsModule(
+            scope = viewModelScope,
+            api = api,
+            uiStateFlow = _uiState
+        )
 
     init {
         libraryLoaderModule.loadInitialData()
@@ -170,9 +187,14 @@ class MainViewModel(
                         // ПК отключился — плавно переключаем воспроизведение на телефон с сохранением трека, позиции и очереди
                         val lastTrack = currentActive.currentTrack
                         val lastPos = currentActive.positionMs
-                        val lastQueue = currentActive.safeQueue.ifEmpty { _uiState.value.queue }
+                        val rawLastQueue = currentActive.safeQueue
+                        val lastQueue = if (lastTrack != null) {
+                            RemoteModule.extractUpcomingQueue(lastTrack, rawLastQueue)
+                                .ifEmpty { _uiState.value.queue.filterNot { it.id == lastTrack.id } }
+                        } else emptyList()
                         _uiState.update { it.copy(activeDevice = null, isPlaying = false) }
                         remoteController.selectDevice(null)
+                        equalizerManager.clearRemoteEqualizer()
                         remoteModule.syncRemoteStateToService(null)
                         if (_uiState.value.isPcPlaybackHandoffEnabled && lastTrack != null) {
                             playbackModule.prepareLocalPlayback(
@@ -188,68 +210,10 @@ class MainViewModel(
         }
 
         viewModelScope.launch {
-            val status = remoteController.checkRemoteStatus()
-            val gson = com.google.gson.Gson()
-            if (status != null) {
-                val pc = status.pcDevice
-                val isPcPlaying = status.isPcOnline && pc != null && pc.isPlaying && pc.currentTrack != null
-                _uiState.update {
-                    it.copy(
-                        hasPc = status.hasPc,
-                        isPcOnline = status.isPcOnline,
-                        discoveredPc = pc,
-                        showStartupDeviceChooser = false
-                    )
-                }
-                if (isPcPlaying) {
-                    val isLocalPlaying = playbackModule.mediaController?.isPlaying == true
-                    if (!isLocalPlaying) {
-                        remoteModule.selectPlaybackDevice(pc)
-                    }
-                } else if (_uiState.value.isPcPlaybackHandoffEnabled && !status.isPcOnline && _uiState.value.currentTrack == null) {
-                    // ПК выключен, и на телефоне плеер пуст — восстанавливаем последнюю сессию ПК (трек, позицию, очередь)
-                    val session = status.lastPlaybackSession
-                    val savedTrack = sessionManager.lastTrackJson?.let {
-                        try { gson.fromJson(it, TrackDto::class.java) } catch (_: Exception) { null }
-                    }
-                    val trackToRestore = session?.currentTrack ?: savedTrack
-                    val posToRestore = maxOf(session?.positionMs ?: 0L, sessionManager.lastPositionMs)
-                    val queueToRestore = session?.safeQueue?.takeIf { it.isNotEmpty() } ?: run {
-                        val qType = object : com.google.gson.reflect.TypeToken<List<TrackDto>>() {}.type
-                        sessionManager.lastQueueJson?.let {
-                            try { gson.fromJson<List<TrackDto>>(it, qType) } catch (_: Exception) { null }
-                        }
-                    }
-                    if (trackToRestore != null) {
-                        playbackModule.prepareLocalPlayback(
-                            track = trackToRestore,
-                            upcomingList = queueToRestore,
-                            startPositionMs = posToRestore,
-                            autoPlay = false
-                        )
-                    }
-                }
-            } else if (_uiState.value.isPcPlaybackHandoffEnabled && _uiState.value.currentTrack == null) {
-                val savedTrack = sessionManager.lastTrackJson?.let {
-                    try { gson.fromJson(it, TrackDto::class.java) } catch (_: Exception) { null }
-                }
-                val qType = object : com.google.gson.reflect.TypeToken<List<TrackDto>>() {}.type
-                val savedQueue: List<TrackDto>? = sessionManager.lastQueueJson?.let {
-                    try { gson.fromJson(it, qType) } catch (_: Exception) { null }
-                }
-                if (savedTrack != null) {
-                    playbackModule.prepareLocalPlayback(
-                        track = savedTrack,
-                        upcomingList = savedQueue,
-                        startPositionMs = sessionManager.lastPositionMs,
-                        autoPlay = false
-                    )
-                }
-            }
+            syncInitialRemoteState()
         }
 
         viewModelScope.launch {
-            val gson = com.google.gson.Gson()
             remoteController.selectedDevice.collect { dev ->
                 _uiState.update { it.copy(activeDevice = dev) }
                 if (dev != null) {
@@ -272,15 +236,20 @@ class MainViewModel(
                     if (dev.currentTrack != null) {
                         val trackChanged = _uiState.value.currentTrack?.id != dev.currentTrack.id
                         val dur = if (dev.durationMs > 0) dev.durationMs else (dev.currentTrack.duration * 1000).toLong().coerceAtLeast(1L)
-                        val devQueue = dev.safeQueue
+                        val upcomingQueue = if (dev.queue != null) {
+                            RemoteModule.extractUpcomingQueue(dev.currentTrack, dev.safeQueue)
+                        } else {
+                            _uiState.value.queue
+                        }
                         val finalPos = if (trackChanged || dev.isPlaying || dev.positionMs > 0L) dev.positionMs else _uiState.value.currentProgressMs
+                        playbackModule.updateLiveProgress(finalPos)
                         _uiState.update {
                             it.copy(
                                 currentTrack = dev.currentTrack,
                                 isPlaying = dev.isPlaying,
                                 currentProgressMs = finalPos,
                                 durationMs = dur,
-                                queue = if (devQueue.isNotEmpty()) devQueue else it.queue,
+                                queue = upcomingQueue,
                                 isLiked = dev.currentTrack.isLiked,
                                 isDisliked = dev.currentTrack.isDisliked,
                                 isShuffleEnabled = dev.safeIsShuffle,
@@ -292,12 +261,13 @@ class MainViewModel(
                                 lyrics = if (trackChanged) emptyList() else it.lyrics
                             )
                         }
+                        val gson = SentinelGson.gson
                         sessionManager.saveLastPlaybackSession(
                             trackJson = gson.toJson(dev.currentTrack),
                             positionMs = finalPos,
-                            queueJson = if (devQueue.isNotEmpty()) gson.toJson(devQueue) else sessionManager.lastQueueJson
+                            queueJson = if (upcomingQueue.isNotEmpty()) gson.toJson(upcomingQueue) else sessionManager.lastQueueJson
                         )
-                        if (trackChanged) {
+                        if (trackChanged && !dev.currentTrack.isPreview && dev.currentTrack.id > 0) {
                             viewModelScope.launch {
                                 val lyrics = lyricsRepository.getLyrics(dev.currentTrack.id)
                                 if (_uiState.value.currentTrack?.id == dev.currentTrack.id) {
@@ -308,6 +278,7 @@ class MainViewModel(
                     }
                     remoteModule.syncRemoteStateToService(dev)
                 } else {
+                    equalizerManager.clearRemoteEqualizer()
                     remoteModule.syncRemoteStateToService(null)
                 }
             }
@@ -331,7 +302,14 @@ class MainViewModel(
             }
         }
 
+        viewModelScope.launch {
+            remoteController.partyInfo.collect { party ->
+                _uiState.update { it.copy(partyInfo = party) }
+            }
+        }
+
         downloadStorageModule.refreshStorageStats()
+        refreshPartyStatus()
     }
 
     // --- Навигация и фильтры ---
@@ -339,6 +317,7 @@ class MainViewModel(
     fun setFilter(filter: TrackFilterMode) = _uiState.update { it.copy(trackFilter = filter) }
 
     // --- Воспроизведение ---
+    val liveProgressMs: kotlinx.coroutines.flow.StateFlow<Long> get() = playbackModule.liveProgressMs
     fun bindController(controller: MediaController?) = playbackModule.bindController(controller)
     fun playTrack(track: TrackDto, upcomingList: List<TrackDto>? = null, isFromStream: Boolean = false) =
         playbackModule.playTrack(track, upcomingList, isFromStream)
@@ -451,9 +430,156 @@ class MainViewModel(
     fun openDevicesDialog() = remoteModule.openDevicesDialog()
     fun closeDevicesDialog() = remoteModule.closeDevicesDialog()
     fun selectPlaybackDevice(device: RemoteDeviceDto?) = remoteModule.selectPlaybackDevice(device)
-    fun dismissStartupDeviceChooser() = remoteModule.dismissStartupDeviceChooser()
-    fun chooseStartupPlaybackOnPc() = remoteModule.chooseStartupPlaybackOnPc()
-    fun chooseStartupPlaybackOnPhone() = remoteModule.chooseStartupPlaybackOnPhone()
+
+    // --- Плейлисты ---
+    fun loadPlaylists() = playlistsModule.loadPlaylists()
+    fun openPlaylist(playlistId: Int) = playlistsModule.openPlaylist(playlistId)
+    fun openSmartPlaylist(smart: com.sentinel.music.data.model.SmartPlaylistDto) = playlistsModule.openSmartPlaylist(smart)
+    fun closePlaylistDetails() = playlistsModule.closePlaylistDetails()
+    fun createPlaylist(title: String, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) =
+        playlistsModule.createPlaylist(title, onComplete)
+    fun renamePlaylist(playlistId: Int, newTitle: String, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) =
+        playlistsModule.renamePlaylist(playlistId, newTitle, onComplete)
+    fun removeTrackFromPlaylist(playlistId: Int, trackId: Int, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) =
+        playlistsModule.removeTrackFromPlaylist(playlistId, trackId, onComplete)
+    fun deletePlaylist(playlistId: Int, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) =
+        playlistsModule.deletePlaylist(playlistId, onComplete)
+
+    // --- Party Mode ---
+    fun refreshPartyStatus() {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { api.getPartyStatus() }
+            }.onSuccess { res ->
+                _uiState.update { it.copy(partyInfo = if (res.active) res.party else null) }
+            }
+        }
+    }
+
+    fun createParty(name: String? = null, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    api.createParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId, name))
+                }
+                _uiState.update { it.copy(partyInfo = res.party) }
+                onComplete(true, "Сессия Party Mode создана")
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage ?: "Не удалось создать Party Mode")
+            }
+        }
+    }
+
+    fun joinParty(onComplete: (Boolean, String?) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    api.joinParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId))
+                }
+                _uiState.update { it.copy(partyInfo = res.party) }
+                val party = res.party
+                if (party?.currentTrack != null && _uiState.value.activeDevice == null) {
+                    playbackModule.prepareLocalPlayback(
+                        track = party.currentTrack,
+                        upcomingList = emptyList(),
+                        startPositionMs = party.computedPositionMs,
+                        autoPlay = party.isPlaying
+                    )
+                }
+                onComplete(true, "Вы присоединились к Party Mode")
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage ?: "Активная сессия Party Mode не найдена")
+            }
+        }
+    }
+
+    fun leaveParty(onComplete: (Boolean, String?) -> Unit = { _, _ -> }) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    api.leaveParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId))
+                }
+                _uiState.update { it.copy(partyInfo = null) }
+                onComplete(true, "Вы вышли из Party Mode")
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage ?: "Ошибка выхода из Party Mode")
+            }
+        }
+    }
+
+    // --- Сортировка, обновление метаданных и администрирование ---
+    fun setSortOrder(order: TrackSortOrder) = libraryLoaderModule.setSortOrder(order)
+    fun refreshTrackMetadata(trackId: Int, onComplete: (Boolean, String?) -> Unit = { _, _ -> }) =
+        libraryLoaderModule.refreshTrackMetadata(trackId, onComplete)
+
+    fun fetchDuplicates(onResult: (List<Map<String, Any?>>, String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) { api.getDuplicates() }
+                @Suppress("UNCHECKED_CAST")
+                val groups = res["groups"] as? List<Map<String, Any?>> ?: emptyList()
+                onResult(groups, null)
+            } catch (e: Exception) {
+                onResult(emptyList(), e.localizedMessage ?: "Не удалось загрузить дубликаты")
+            }
+        }
+    }
+
+    fun deleteDuplicateTrackIds(trackIds: List<Int>, onComplete: (Boolean, String?) -> Unit) {
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    api.deleteDuplicateTracks(mapOf("track_ids" to trackIds, "delete_files" to true))
+                }
+                libraryLoaderModule.loadInitialData()
+                onComplete(true, "Дубликаты удалены (${trackIds.size})")
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage ?: "Ошибка удаления дубликатов")
+            }
+        }
+    }
+
+    fun uploadTrackUri(uri: android.net.Uri, onComplete: (Boolean, String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val msg = withContext(Dispatchers.IO) {
+                    val cr = sessionManager.context.contentResolver
+                    val mime = cr.getType(uri) ?: "audio/*"
+                    var fileName = "track_upload.mp3"
+                    cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            fileName = c.getString(0) ?: fileName
+                        }
+                    }
+                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw java.io.IOException("Не удалось прочитать файл")
+                    val reqBody = bytes.toRequestBody(mime.toMediaTypeOrNull())
+                    val part = MultipartBody.Part.createFormData("files", fileName, reqBody)
+                    val res = api.uploadTrack(part)
+                    (res["message"] as? String) ?: "Файл «$fileName» отправлен на сервер"
+                }
+                libraryLoaderModule.loadInitialData()
+                onComplete(true, msg)
+            } catch (e: Exception) {
+                onComplete(false, e.localizedMessage ?: "Ошибка загрузки файла")
+            }
+        }
+    }
+
+    fun applyRemotePlaybackUiState(isPlaying: Boolean? = null, toggle: Boolean = false) {
+        val active = _uiState.value.activeDevice ?: return
+        val nextPlaying = if (toggle) !_uiState.value.isPlaying else (isPlaying ?: _uiState.value.isPlaying)
+        val updatedDev = active.copy(isPlaying = nextPlaying)
+        _uiState.update { it.copy(isPlaying = nextPlaying, activeDevice = updatedDev) }
+    }
+
+    fun applyRemoteSeekUiState(positionMs: Long) {
+        val active = _uiState.value.activeDevice ?: return
+        val updatedDev = active.copy(positionMs = positionMs)
+        playbackModule.updateLiveProgress(positionMs)
+        _uiState.update { it.copy(currentProgressMs = positionMs, activeDevice = updatedDev) }
+    }
     fun setPcPlaybackHandoffEnabled(enabled: Boolean) {
         sessionManager.isPcPlaybackHandoffEnabled = enabled
         _uiState.update { it.copy(isPcPlaybackHandoffEnabled = enabled) }
@@ -461,6 +587,91 @@ class MainViewModel(
 
     // --- Загрузка данных медиатеки ---
     fun loadInitialData() = libraryLoaderModule.loadInitialData()
+    fun loadMoreRecentTracks() = libraryLoaderModule.loadMoreRecentTracks()
+
+    private suspend fun syncInitialRemoteState() {
+        val status = remoteController.checkRemoteStatus()
+        val gson = SentinelGson.gson
+        val myId = sessionManager.deviceId
+        if (status != null) {
+            val onlineOthers = status.safeOnlineDevices.filter { it.id != myId }
+            val playingDevice = onlineOthers.firstOrNull { it.isPlaying && it.currentTrack != null }
+            val pc = status.pcDevice?.takeIf { it.id != myId }
+                ?: onlineOthers.firstOrNull { it.type.lowercase() in listOf("desktop", "pc", "web") }
+                ?: onlineOthers.firstOrNull()
+            val autoConnectDevice = playingDevice
+                ?: pc?.takeIf { status.isPcOnline && it.isPlaying && it.currentTrack != null }
+
+            _uiState.update {
+                it.copy(
+                    hasPc = status.hasPc || onlineOthers.isNotEmpty(),
+                    isPcOnline = status.isPcOnline || onlineOthers.any { d -> d.type.lowercase() in listOf("desktop", "pc", "web") },
+                    discoveredPc = pc
+                )
+            }
+            if (autoConnectDevice != null) {
+                val isLocalPlaying = playbackModule.mediaController?.isPlaying == true
+                if (!isLocalPlaying) {
+                    remoteModule.selectPlaybackDevice(autoConnectDevice)
+                }
+            } else if (_uiState.value.isPcPlaybackHandoffEnabled && !status.isPcOnline && _uiState.value.currentTrack == null) {
+                // ПК выключен, и на телефоне плеер пуст — восстанавливаем последнюю сессию ПК (трек, позицию, очередь)
+                val session = status.lastPlaybackSession
+                val savedTrack = sessionManager.lastTrackJson?.let {
+                    try { gson.fromJson(it, TrackDto::class.java) } catch (_: Exception) { null }
+                }
+                val trackToRestore = session?.currentTrack ?: savedTrack
+                val posToRestore = maxOf(session?.positionMs ?: 0L, sessionManager.lastPositionMs)
+                val queueToRestore = session?.safeQueue?.takeIf { it.isNotEmpty() } ?: run {
+                    val qType = object : com.google.gson.reflect.TypeToken<List<TrackDto>>() {}.type
+                    sessionManager.lastQueueJson?.let {
+                        try { gson.fromJson<List<TrackDto>>(it, qType) } catch (_: Exception) { null }
+                    }
+                }
+                if (trackToRestore != null) {
+                    playbackModule.prepareLocalPlayback(
+                        track = trackToRestore,
+                        upcomingList = queueToRestore,
+                        startPositionMs = posToRestore,
+                        autoPlay = false
+                    )
+                }
+            }
+        } else if (_uiState.value.isPcPlaybackHandoffEnabled && _uiState.value.currentTrack == null) {
+            val savedTrack = sessionManager.lastTrackJson?.let {
+                try { gson.fromJson(it, TrackDto::class.java) } catch (_: Exception) { null }
+            }
+            val qType = object : com.google.gson.reflect.TypeToken<List<TrackDto>>() {}.type
+            val savedQueue: List<TrackDto>? = sessionManager.lastQueueJson?.let {
+                try { gson.fromJson(it, qType) } catch (_: Exception) { null }
+            }
+            if (savedTrack != null) {
+                playbackModule.prepareLocalPlayback(
+                    track = savedTrack,
+                    upcomingList = savedQueue,
+                    startPositionMs = sessionManager.lastPositionMs,
+                    autoPlay = false
+                )
+            }
+        }
+    }
+
+    fun retryConnectionAfterCertTrust(host: String? = null) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                NetworkClient.onCertPinUpdated(host)
+            }
+            remoteController.reconnectNow()
+            libraryLoaderModule.loadInitialData()
+            playbackModule.recoverPlaybackAfterCertTrust()
+            syncInitialRemoteState()
+            refreshPartyStatus()
+            downloadStorageModule.refreshStorageStats()
+            if (_uiState.value.selectedTab == MainTab.PLAYLISTS || _uiState.value.playlists.isEmpty()) {
+                playlistsModule.loadPlaylists()
+            }
+        }
+    }
 
     companion object {
         fun calculateNormalizedVolume(
@@ -497,16 +708,63 @@ class MainViewModel(
                 }
             }
             "SET_VOLUME" -> {
-                val vol = payload?.get("volume")?.asFloat
+                val vol = payload?.get("volume")?.takeIf { !it.isJsonNull }?.asFloat
                 if (vol != null) {
                     playbackModule.mediaController?.volume = vol.coerceIn(0f, 1f)
                 }
             }
+            "MUTE", "SET_MUTE" -> {
+                val muted = payload?.get("is_muted")?.takeIf { !it.isJsonNull }?.asBoolean
+                    ?: payload?.get("muted")?.takeIf { !it.isJsonNull }?.asBoolean
+                    ?: !_uiState.value.isMuted
+                playbackModule.setMuted(muted)
+            }
             "SHUFFLE" -> {
-                playbackModule.toggleShuffleMode()
+                val explicit = payload?.get("is_shuffle")?.takeIf { !it.isJsonNull }?.asBoolean
+                if (explicit != null) {
+                    playbackModule.setShuffleEnabled(explicit, sendToRemote = false)
+                } else {
+                    playbackModule.toggleShuffleMode()
+                }
             }
             "REPEAT" -> {
-                playbackModule.toggleRepeatMode()
+                val modeStr = payload?.get("repeat_mode")?.takeIf { !it.isJsonNull }?.asString?.lowercase()
+                if (modeStr != null) {
+                    val mode = when (modeStr) {
+                        "one" -> PlaybackRepeatMode.ONE
+                        "all" -> PlaybackRepeatMode.ALL
+                        else -> PlaybackRepeatMode.OFF
+                    }
+                    playbackModule.setRepeatModeDirect(mode, sendToRemote = false)
+                } else {
+                    playbackModule.toggleRepeatMode()
+                }
+            }
+            "SET_QUEUE" -> {
+                val queueJson = payload?.getAsJsonArray("queue")
+                val trackId = payload?.get("track_id")?.takeIf { !it.isJsonNull }?.asInt
+                if (queueJson != null) {
+                    val gson = SentinelGson.gson
+                    val qList = queueJson.mapNotNull { el ->
+                        runCatching { gson.fromJson(el, TrackDto::class.java) }.getOrNull()
+                    }
+                    playbackModule.applyInboundQueue(qList, trackId)
+                }
+            }
+            "SET_EQUALIZER" -> {
+                dspModule.applyInboundEqualizer(payload)
+            }
+            "SET_LIMITER" -> {
+                dspModule.applyInboundLimiter(payload)
+            }
+            "START_FLOW" -> {
+                val mood = payload?.get("mood")?.takeIf { !it.isJsonNull }?.asString ?: "default"
+                val ratio = payload?.get("discovery_ratio")?.takeIf { !it.isJsonNull }?.asFloat ?: 0.2f
+                if (_uiState.value.activeDevice != null) {
+                    _uiState.update { it.copy(activeDevice = null) }
+                    remoteController.selectDevice(null)
+                }
+                streamModule.startStream(customMood = mood, customRatio = ratio)
             }
             "PLAY_TRACK", "PREPARE_TRACK", "TRANSFER_PLAYBACK" -> {
                 val trackJson = payload?.get("track")
@@ -519,7 +777,7 @@ class MainViewModel(
                     ?: (payload?.get("position_seconds")?.asDouble?.times(1000))?.toLong()
                     ?: 0L
                 val queueJson = payload?.getAsJsonArray("queue")
-                val gson = Gson()
+                val gson = SentinelGson.gson
                 val queue = if (queueJson != null) {
                     val qList = mutableListOf<TrackDto>()
                     for (el in queueJson) {
