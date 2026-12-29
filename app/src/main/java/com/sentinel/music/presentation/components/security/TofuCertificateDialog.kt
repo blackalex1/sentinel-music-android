@@ -2,10 +2,12 @@ package com.sentinel.music.presentation.components.security
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.sentinel.music.data.api.CertPinInfo
+import com.sentinel.music.ui.theme.SentinelTheme
 
 /**
  * Общий диалог подтверждения самоподписанного или изменившегося TLS-сертификата (TOFU).
@@ -18,8 +20,13 @@ fun TofuCertificateDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = SentinelTheme.colors
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.bgModal,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
         title = {
             Text("Подтверждение сертификата (TOFU)")
         },
@@ -32,12 +39,21 @@ fun TofuCertificateDialog(
             )
         },
         confirmButton = {
-            Button(onClick = onConfirm) {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.textOnAccent
+                )
+            ) {
                 Text(confirmText)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = colors.textMuted)
+            ) {
                 Text(dismissText)
             }
         }

@@ -21,9 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.ui.theme.SentinelTheme
 
 /**
  * Переиспользуемое контекстное меню действий с треком (3 точки ⋮).
@@ -64,24 +66,27 @@ fun TrackActionDropdown(
             Icon(
                 imageVector = Icons.Filled.MoreVert,
                 contentDescription = "Опции трека",
-                tint = Color.Gray
+                tint = SentinelTheme.colors.textMuted
             )
         }
 
         if (menuExpanded) {
+            val colors = SentinelTheme.colors
+
             DropdownMenu(
                 expanded = true,
                 onDismissRequest = { menuExpanded = false },
-                modifier = Modifier.background(Color(0xFF24202C))
+                containerColor = colors.bgModal,
+                border = BorderStroke(1.dp, colors.borderColor)
             ) {
             if (onPlayNextClick != null) {
                 DropdownMenuItem(
-                    text = { Text("Играть следующим", color = Color.White) },
+                    text = { Text("Играть следующим", color = colors.textPrimary) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = null,
-                            tint = Color(0xFFBB86FC)
+                            tint = colors.primarySoft
                         )
                     },
                     onClick = {
@@ -93,12 +98,12 @@ fun TrackActionDropdown(
 
             if (onAddToPlaylistClick != null) {
                 DropdownMenuItem(
-                    text = { Text("Добавить в плейлист", color = Color.White) },
+                    text = { Text("Добавить в плейлист", color = colors.textPrimary) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = null,
-                            tint = Color.White
+                            tint = colors.textSecondary
                         )
                     },
                     onClick = {
@@ -110,12 +115,12 @@ fun TrackActionDropdown(
 
             if (onReplaceTrackClick != null) {
                 DropdownMenuItem(
-                    text = { Text("Не тот трек / Заменить", color = Color.White) },
+                    text = { Text("Не тот трек / Заменить", color = colors.textPrimary) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.FindReplace,
                             contentDescription = null,
-                            tint = Color(0xFFD8B4FE)
+                            tint = colors.primarySoft
                         )
                     },
                     onClick = {
@@ -128,12 +133,12 @@ fun TrackActionDropdown(
             if (isDownloaded) {
                 if (onDeleteDownloadedTrack != null) {
                     DropdownMenuItem(
-                        text = { Text("Удалить из кеша", color = Color(0xFFFF8A80)) },
+                        text = { Text("Удалить из кеша", color = colors.accentRose) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = null,
-                                tint = Color(0xFFFF8A80)
+                                tint = colors.accentRose
                             )
                         },
                         onClick = {
@@ -145,12 +150,12 @@ fun TrackActionDropdown(
             } else {
                 if (onDownloadTrack != null) {
                     DropdownMenuItem(
-                        text = { Text("Скачать в кеш", color = Color.White) },
+                        text = { Text("Скачать в кеш", color = colors.textPrimary) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.CloudDownload,
                                 contentDescription = null,
-                                tint = Color(0xFF1DB954)
+                                tint = colors.accentGreen
                             )
                         },
                         onClick = {
@@ -163,12 +168,12 @@ fun TrackActionDropdown(
 
             if (onRefreshMetadataClick != null && track.id > 0 && !track.isPreview) {
                 DropdownMenuItem(
-                    text = { Text("Обновить обложку и текст", color = Color.White) },
+                    text = { Text("Обновить обложку и текст", color = colors.textPrimary) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = null,
-                            tint = Color(0xFF90CAF9)
+                            tint = colors.accentCyan
                         )
                     },
                     onClick = {
@@ -180,12 +185,12 @@ fun TrackActionDropdown(
 
             if (onDeleteFromServerClick != null) {
                 DropdownMenuItem(
-                    text = { Text("Удалить с сервера", color = Color(0xFFFF5252)) },
+                    text = { Text("Удалить с сервера", color = colors.accentRose) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.DeleteForever,
                             contentDescription = null,
-                            tint = Color(0xFFFF5252)
+                            tint = colors.accentRose
                         )
                     },
                     onClick = {

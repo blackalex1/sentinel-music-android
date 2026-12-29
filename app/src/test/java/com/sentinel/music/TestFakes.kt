@@ -106,6 +106,7 @@ open class FakeMusicApiService : MusicApiService {
 
     override suspend fun getAuthStatus(): AuthStatusResponse = AuthStatusResponse(initialized = true)
     override suspend fun getMe(): UserProfileDto = UserProfileDto(id = 1, username = "admin", isAdmin = true)
+    override suspend fun getMeWithToken(authorization: String): UserProfileDto = getMe()
     override suspend fun login(req: AuthRequest): AuthResponse = AuthResponse("ok", "tok", req.username, true)
     override suspend fun register(req: AuthRequest): AuthResponse = AuthResponse("ok", "tok", req.username, false)
     override suspend fun logout(): Map<String, Any?> = mapOf("status" to "logged_out")

@@ -59,11 +59,14 @@ class PlaybackModule(
 
     private var progressJob: Job? = null
     private var preloadJob: Job? = null
+    private var playbackGeneration: Long = 0L
+    private var lastReportedGeneration: Long = -1L
     private var lastReportedTrackId: Int? = null
 
     private fun reportPlaybackTransition(prevTrack: TrackDto?, naturalCompletion: Boolean, explicitSkip: Boolean) {
         if (prevTrack == null || prevTrack.id <= 0 || prevTrack.isPreview) return
-        if (lastReportedTrackId == prevTrack.id && !naturalCompletion) return
+        if (lastReportedGeneration == playbackGeneration && lastReportedTrackId == prevTrack.id) return
+        lastReportedGeneration = playbackGeneration
         lastReportedTrackId = prevTrack.id
 
         val state = uiStateFlow.value
@@ -109,6 +112,7 @@ class PlaybackModule(
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
+            if (uiStateFlow.value.activeDevice != null) return
             if (state == Player.STATE_ENDED) {
                 val controller = mediaController
                 if (controller == null || controller.currentMediaItem == null) return
@@ -119,6 +123,7 @@ class PlaybackModule(
 
                 if (uiStateFlow.value.repeatMode == PlaybackRepeatMode.ONE) {
                     reportPlaybackTransition(uiStateFlow.value.currentTrack, naturalCompletion = true, explicitSkip = false)
+                    playbackGeneration++
                     mediaController?.seekTo(0)
                     mediaController?.play()
                 } else {
@@ -148,6 +153,7 @@ class PlaybackModule(
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
+            if (uiStateFlow.value.activeDevice != null) return
             val mode = when (repeatMode) {
                 Player.REPEAT_MODE_ONE -> PlaybackRepeatMode.ONE
                 Player.REPEAT_MODE_ALL -> PlaybackRepeatMode.ALL
@@ -157,10 +163,15 @@ class PlaybackModule(
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            uiStateFlow.update { it.copy(isShuffleEnabled = shuffleModeEnabled) }
+            // Перемешивание управляется порядком очереди в Sentinel; локальный ExoPlayer shuffle остается выключенным.
+            if (uiStateFlow.value.activeDevice != null) return
+            if (shuffleModeEnabled) {
+                mediaController?.shuffleModeEnabled = false
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (uiStateFlow.value.activeDevice != null) return
             val trackId = mediaItem?.mediaId?.toIntOrNull() ?: return
             val current = uiStateFlow.value
             val prevTrack = current.currentTrack
@@ -168,6 +179,7 @@ class PlaybackModule(
 
             val isAuto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
             reportPlaybackTransition(prevTrack, naturalCompletion = isAuto, explicitSkip = !isAuto)
+            playbackGeneration++
 
             val nextTrack = current.queue.find { it.id == trackId }
                 ?: current.tracks.find { it.id == trackId }
@@ -175,7 +187,19 @@ class PlaybackModule(
                 ?: return
 
             onRecordTrackPlayed(nextTrack)
-            val updatedQueue = current.queue.filterNot { it.id == trackId }
+            val wasInQueue = current.queue.any { it.id == trackId }
+            val updatedQueue = when {
+                current.repeatMode == PlaybackRepeatMode.ALL -> {
+                    val base = current.queue.filterNot { it.id == trackId || (prevTrack != null && it.id == prevTrack.id) }
+                    if (prevTrack != null && prevTrack.id != trackId && prevTrack.id > 0) base + prevTrack else base
+                }
+                !wasInQueue && prevTrack != null && prevTrack.id != trackId -> {
+                    listOf(prevTrack) + current.queue.filterNot { it.id == prevTrack.id || it.id == trackId }
+                }
+                else -> {
+                    current.queue.filterNot { it.id == trackId }
+                }
+            }
             val nextDur = (nextTrack.duration * 1000).toLong().coerceAtLeast(1L)
             _liveProgressMs.value = 0L
             uiStateFlow.update {
@@ -252,7 +276,7 @@ class PlaybackModule(
                 PlaybackRepeatMode.ALL -> Player.REPEAT_MODE_ALL
                 PlaybackRepeatMode.OFF -> Player.REPEAT_MODE_OFF
             }
-            controller.shuffleModeEnabled = uiStateFlow.value.isShuffleEnabled
+            controller.shuffleModeEnabled = false
             controller.prepare()
             if (autoPlay) {
                 controller.play()
@@ -745,11 +769,7 @@ class PlaybackModule(
             }
 
             if (state.queue.isNotEmpty()) {
-                val nextTrack = if (state.isShuffleEnabled) {
-                    state.queue.random()
-                } else {
-                    state.queue.first()
-                }
+                val nextTrack = state.queue.first()
                 val remaining = state.queue.filterNot { it.id == nextTrack.id }
                 playTrack(nextTrack, upcomingList = remaining, isFromStream = false)
 
@@ -894,8 +914,19 @@ class PlaybackModule(
             uiStateFlow.update { it.copy(isShuffleEnabled = enabled) }
             return
         }
-        mediaController?.shuffleModeEnabled = enabled
+        mediaController?.shuffleModeEnabled = false
         uiStateFlow.update { it.copy(isShuffleEnabled = enabled) }
+        val current = uiStateFlow.value
+        val curTrack = current.currentTrack
+        if (enabled && !current.isStreamActive && curTrack != null) {
+            if (current.queue.size >= 5) {
+                val shuffledQueue = current.queue.shuffled()
+                uiStateFlow.update { it.copy(queue = shuffledQueue) }
+                replaceUpcomingControllerItems(shuffledQueue)
+            } else {
+                initServerShuffleQueue(curTrack)
+            }
+        }
     }
 
     fun applyInboundQueue(queue: List<TrackDto>, targetTrackId: Int? = null) {
@@ -946,7 +977,7 @@ class PlaybackModule(
         val current = uiStateFlow.value
         if (index !in current.queue.indices) return
         val mutable = current.queue.toMutableList()
-        mutable.removeAt(index)
+        val removedTrack = mutable.removeAt(index)
         val active = current.activeDevice
         if (active != null) {
             val fullQueue = listOfNotNull(current.currentTrack) + mutable
@@ -958,9 +989,20 @@ class PlaybackModule(
         uiStateFlow.update { it.copy(queue = mutable) }
         val controller = mediaController
         if (controller != null) {
-            val controllerIndex = controller.currentMediaItemIndex + 1 + index
-            if (controllerIndex in 0 until controller.mediaItemCount) {
-                controller.removeMediaItem(controllerIndex)
+            val startAfterCurrent = (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+            val expectedIdx = startAfterCurrent + index
+            if (expectedIdx in startAfterCurrent until controller.mediaItemCount &&
+                controller.getMediaItemAt(expectedIdx).mediaId.toIntOrNull() == removedTrack.id
+            ) {
+                controller.removeMediaItem(expectedIdx)
+            } else {
+                val targetIdStr = removedTrack.id.toString()
+                val foundIdx = (startAfterCurrent until controller.mediaItemCount).firstOrNull { idx ->
+                    controller.getMediaItemAt(idx).mediaId == targetIdStr
+                }
+                if (foundIdx != null) {
+                    controller.removeMediaItem(foundIdx)
+                }
             }
         }
         val curTrack = uiStateFlow.value.currentTrack
@@ -1005,6 +1047,13 @@ class PlaybackModule(
             val token = sessionManager.token ?: ""
             val serverUrl = sessionManager.serverUrl
             val mediaItem = buildMediaItem(track, token, serverUrl)
+            val startAfterCurrent = (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
+            val targetIdStr = track.id.toString()
+            for (idx in (controller.mediaItemCount - 1) downTo startAfterCurrent) {
+                if (controller.getMediaItemAt(idx).mediaId == targetIdStr) {
+                    controller.removeMediaItem(idx)
+                }
+            }
             val nextIdx = (controller.currentMediaItemIndex + 1).coerceAtMost(controller.mediaItemCount)
             controller.addMediaItem(nextIdx, mediaItem)
         }

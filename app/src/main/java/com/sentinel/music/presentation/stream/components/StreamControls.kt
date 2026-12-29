@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun StreamControls(
@@ -35,6 +36,7 @@ fun StreamControls(
     onOpenLyricsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
 
     Column(
@@ -50,33 +52,35 @@ fun StreamControls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Дизлайк
-            IconButton(
+            Surface(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDislike()
                 },
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF181B26))
+                shape = CircleShape,
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.borderColor),
+                modifier = Modifier.size(50.dp)
             ) {
-                Icon(
-                    imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
-                    contentDescription = "Дизлайк",
-                    tint = if (isDisliked) Color(0xFFFF5252) else Color(0xFF94A3B8),
-                    modifier = Modifier.size(23.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
+                        contentDescription = "Дизлайк",
+                        tint = if (isDisliked) c.accentRose else c.textMuted,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             // Play / Pause FAB
             Box(
                 modifier = Modifier
                     .size(64.dp)
-                    .shadow(10.dp, CircleShape, spotColor = Color(0xFF8A2BE2))
+                    .shadow(10.dp, CircleShape, spotColor = c.primary)
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF8A2BE2), Color(0xFF4A00E0))
+                            listOf(c.primarySoft, c.primary)
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -88,45 +92,49 @@ fun StreamControls(
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Пауза" else "Играть",
-                        tint = Color.White,
+                        tint = c.textOnAccent,
                         modifier = Modifier.size(32.dp)
                     )
                 }
             }
 
             // Следующий трек Потока
-            IconButton(
+            Surface(
                 onClick = onNextStreamTrack,
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF181B26))
+                shape = CircleShape,
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.borderColor),
+                modifier = Modifier.size(50.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.SkipNext,
-                    contentDescription = "Следующий трек",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.SkipNext,
+                        contentDescription = "Следующий трек",
+                        tint = c.textPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
 
             // Лайк (Сердечко)
-            IconButton(
+            Surface(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLike()
                 },
-                modifier = Modifier
-                    .size(50.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF181B26))
+                shape = CircleShape,
+                color = c.bgCard,
+                border = BorderStroke(1.dp, c.borderColor),
+                modifier = Modifier.size(50.dp)
             ) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = "Лайк",
-                    tint = if (isLiked) Color(0xFFFF2A6D) else Color(0xFF94A3B8),
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "Лайк",
+                        tint = if (isLiked) c.accentLike else c.textMuted,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
 
@@ -136,8 +144,8 @@ fun StreamControls(
         Surface(
             onClick = onOpenLyricsClick,
             shape = CircleShape,
-            color = Color(0x1F253858),
-            border = BorderStroke(1.dp, Color(0x338A2BE2))
+            color = c.primaryTint,
+            border = BorderStroke(1.dp, c.borderHighlight)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
@@ -146,13 +154,13 @@ fun StreamControls(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                     contentDescription = null,
-                    tint = Color(0xFFD8B4FE),
+                    tint = c.primarySoft,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Текст песни и караоке",
-                    color = Color(0xFFE9D5FF),
+                    color = c.textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )

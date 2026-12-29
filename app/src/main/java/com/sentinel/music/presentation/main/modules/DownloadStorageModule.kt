@@ -9,10 +9,15 @@ import com.sentinel.music.presentation.main.MainUiState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -44,6 +49,31 @@ class DownloadStorageModule(
             withContext(Dispatchers.Main) {
                 onComplete?.invoke(success)
             }
+        }
+    }
+
+    fun downloadTracksBatch(tracks: List<TrackDto>, concurrency: Int = 3) {
+        val toDownload = tracks.filter { !it.isPreview && it.id > 0 }
+        if (toDownload.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            val token = sessionManager.token ?: ""
+            val semaphore = Semaphore(concurrency.coerceAtLeast(1))
+            coroutineScope {
+                toDownload.map { track ->
+                    async {
+                        semaphore.withPermit {
+                            if (offlineManager.isTrackDownloaded(track.id, track.safeAudioFormat)) {
+                                return@withPermit
+                            }
+                            val ok = offlineManager.downloadTrack(track, token, force = true)
+                            if (ok) {
+                                runCatching { lyricsRepository.getLyrics(track.id) }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            refreshStorageStats()
         }
     }
 

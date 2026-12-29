@@ -104,6 +104,42 @@ class NetworkAndSessionSecurityTest {
         assertFalse(sm.isLoggedIn)
     }
 
+    private fun createFakeCert(
+        cn: String,
+        encodedBytes: ByteArray = "sentinel-test-$cn".toByteArray()
+    ): java.security.cert.X509Certificate = object : java.security.cert.X509Certificate() {
+        override fun getEncoded(): ByteArray = encodedBytes
+        override fun getSubjectX500Principal(): javax.security.auth.x500.X500Principal =
+            javax.security.auth.x500.X500Principal("CN=$cn")
+        override fun getIssuerX500Principal(): javax.security.auth.x500.X500Principal =
+            javax.security.auth.x500.X500Principal("CN=$cn")
+        override fun checkValidity() {}
+        override fun checkValidity(date: java.util.Date?) {}
+        override fun getVersion(): Int = 3
+        override fun getSerialNumber(): java.math.BigInteger = java.math.BigInteger.ONE
+        override fun getIssuerDN(): java.security.Principal = issuerX500Principal
+        override fun getSubjectDN(): java.security.Principal = subjectX500Principal
+        override fun getNotBefore(): java.util.Date = java.util.Date(0)
+        override fun getNotAfter(): java.util.Date = java.util.Date(Long.MAX_VALUE)
+        override fun getTBSCertificate(): ByteArray = ByteArray(0)
+        override fun getSignature(): ByteArray = ByteArray(0)
+        override fun getSigAlgName(): String = "SHA256withRSA"
+        override fun getSigAlgOID(): String = "1.2.840.113549.1.1.11"
+        override fun getSigAlgParams(): ByteArray? = null
+        override fun getIssuerUniqueID(): BooleanArray? = null
+        override fun getSubjectUniqueID(): BooleanArray? = null
+        override fun getKeyUsage(): BooleanArray? = null
+        override fun getBasicConstraints(): Int = -1
+        override fun verify(key: java.security.PublicKey?) {}
+        override fun verify(key: java.security.PublicKey?, sigProvider: String?) {}
+        override fun toString(): String = "FakeCert($cn)"
+        override fun getPublicKey(): java.security.PublicKey = throw UnsupportedOperationException()
+        override fun hasUnsupportedCriticalExtension(): Boolean = false
+        override fun getCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
+        override fun getNonCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
+        override fun getExtensionValue(oid: String?): ByteArray? = null
+    }
+
     @Test
     fun `tofuTrustManager delegates non-null socket and engine without RootTrustManager NPE`() {
         val ctx = FakeContext()
@@ -111,38 +147,7 @@ class NetworkAndSessionSecurityTest {
         sm.saveSession("https://192.168.1.97:8000", "tok", "admin", true)
         NetworkClient.init(sm)
 
-        val cert = object : java.security.cert.X509Certificate() {
-            override fun getEncoded(): ByteArray = "sentinel-test-cert".toByteArray()
-            override fun getSubjectX500Principal(): javax.security.auth.x500.X500Principal =
-                javax.security.auth.x500.X500Principal("CN=192.168.1.97")
-            override fun getIssuerX500Principal(): javax.security.auth.x500.X500Principal =
-                javax.security.auth.x500.X500Principal("CN=192.168.1.97")
-            override fun checkValidity() {}
-            override fun checkValidity(date: java.util.Date?) {}
-            override fun getVersion(): Int = 3
-            override fun getSerialNumber(): java.math.BigInteger = java.math.BigInteger.ONE
-            override fun getIssuerDN(): java.security.Principal = issuerX500Principal
-            override fun getSubjectDN(): java.security.Principal = subjectX500Principal
-            override fun getNotBefore(): java.util.Date = java.util.Date(0)
-            override fun getNotAfter(): java.util.Date = java.util.Date(Long.MAX_VALUE)
-            override fun getTBSCertificate(): ByteArray = ByteArray(0)
-            override fun getSignature(): ByteArray = ByteArray(0)
-            override fun getSigAlgName(): String = "SHA256withRSA"
-            override fun getSigAlgOID(): String = "1.2.840.113549.1.1.11"
-            override fun getSigAlgParams(): ByteArray? = null
-            override fun getIssuerUniqueID(): BooleanArray? = null
-            override fun getSubjectUniqueID(): BooleanArray? = null
-            override fun getKeyUsage(): BooleanArray? = null
-            override fun getBasicConstraints(): Int = -1
-            override fun verify(key: java.security.PublicKey?) {}
-            override fun verify(key: java.security.PublicKey?, sigProvider: String?) {}
-            override fun toString(): String = "FakeCert"
-            override fun getPublicKey(): java.security.PublicKey = throw UnsupportedOperationException()
-            override fun hasUnsupportedCriticalExtension(): Boolean = false
-            override fun getCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
-            override fun getNonCriticalExtensionOIDs(): MutableSet<String> = mutableSetOf()
-            override fun getExtensionValue(oid: String?): ByteArray? = null
-        }
+        val cert = createFakeCert("192.168.1.97", "sentinel-test-cert".toByteArray())
 
         // Эмулируем Android RootTrustManager: падает с NPE, если 3-аргументным перегрузкам передать null
         var socketCalls = 0
@@ -204,5 +209,150 @@ class NetworkAndSessionSecurityTest {
         tofuTm.checkServerTrusted(arrayOf(cert), "RSA", fakeEngine)
         assertEquals(2, socketCalls)
         assertEquals(2, engineCalls)
+    }
+
+    @Test
+    fun `AppUpdateHelper enforces https GitHub hosts and mandatory SHA-256 verification`() {
+        val helper = com.sentinel.music.data.update.AppUpdateHelper
+        assertTrue(helper.isTrustedGithubUrl("https://github.com/blackalex1/sentinel-music-android/releases/download/v1.0.0/app.apk"))
+        assertTrue(helper.isTrustedGithubUrl("https://api.github.com/repos/blackalex1/sentinel-music-android/releases/latest"))
+        assertTrue(helper.isTrustedGithubUrl("https://objects.githubusercontent.com/github-production-release-asset/123.apk"))
+
+        assertFalse(helper.isTrustedGithubUrl("http://github.com/blackalex1/repo/app.apk"))
+        assertFalse(helper.isTrustedGithubUrl("https://github.com.evil.com/app.apk"))
+        assertFalse(helper.isTrustedGithubUrl("https://evil.example.org/app.apk"))
+        assertFalse(helper.isTrustedGithubUrl("https://attacker@github.com/app.apk"))
+
+        val sampleHash = "a".repeat(64)
+        val otherHash = "b".repeat(64)
+        val sumsText = """
+            $otherHash  other-file.zip
+            $sampleHash *Sentinel-Music-v1.0.0.apk
+        """.trimIndent()
+        assertEquals(sampleHash, helper.parseSha256FromText(sumsText, "Sentinel-Music-v1.0.0.apk"))
+        assertNull(helper.parseSha256FromText(sumsText, "missing.apk"))
+        assertEquals(sampleHash, helper.parseSha256FromText("sha256:${sampleHash.uppercase()}"))
+
+        val releaseWithDigest = """
+            {
+              "tag_name": "v1.2.0",
+              "html_url": "https://github.com/blackalex1/sentinel-music-android/releases/tag/v1.2.0",
+              "assets": [
+                {
+                  "name": "Sentinel-Music-v1.2.0.apk",
+                  "browser_download_url": "https://github.com/blackalex1/sentinel-music-android/releases/download/v1.2.0/Sentinel-Music-v1.2.0.apk",
+                  "digest": "sha256:$sampleHash"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedWithDigest = helper.parseGithubReleaseJson(releaseWithDigest)
+        assertEquals("1.2.0", parsedWithDigest.version)
+        assertEquals(sampleHash, parsedWithDigest.expectedSha256)
+
+        val releaseWithoutDigest = """
+            {
+              "tag_name": "v1.2.0",
+              "assets": [
+                {
+                  "name": "Sentinel-Music-v1.2.0.apk",
+                  "browser_download_url": "https://github.com/blackalex1/sentinel-music-android/releases/download/v1.2.0/Sentinel-Music-v1.2.0.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedNoDigest = helper.parseGithubReleaseJson(releaseWithoutDigest)
+        assertNull(parsedNoDigest.expectedSha256)
+        assertNull(parsedNoDigest.sha256AssetUrl)
+
+        assertTrue(helper.isNewerAppVersion("1.2.10", "1.2.2"))
+        assertTrue(helper.isNewerAppVersion("v1.0.1-beta", "1.0.0"))
+        assertFalse(helper.isNewerAppVersion("1.0.0", "1.0.0"))
+    }
+
+    @Test
+    fun `hostnameVerifier allows any valid external host if SHA-256 pin matches and rejects mismatched port`() {
+        val ctx = FakeContext()
+        val sm = SessionManager(ctx, FakeSharedPreferences(), FakeSharedPreferences()).apply {
+            saveSession("https://music.remote-vpn.example:8443", "tok", "alex", false)
+        }
+        NetworkClient.init(sm)
+
+        val cert = createFakeCert("OtherName", byteArrayOf(0x30, 0x22, 0x11, 0x05, 0x7F))
+
+        val fakeSession = object : javax.net.ssl.SSLSession {
+            override fun getId(): ByteArray = ByteArray(0)
+            override fun getSessionContext(): javax.net.ssl.SSLSessionContext? = null
+            override fun getCreationTime(): Long = 0L
+            override fun getLastAccessedTime(): Long = 0L
+            override fun invalidate() {}
+            override fun isValid(): Boolean = true
+            override fun putValue(name: String?, value: Any?) {}
+            override fun getValue(name: String?): Any? = null
+            override fun removeValue(name: String?) {}
+            override fun getValueNames(): Array<String> = emptyArray()
+            override fun getPeerCertificates(): Array<java.security.cert.Certificate> = arrayOf(cert)
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            @Deprecated("Deprecated in Java")
+            override fun getPeerCertificateChain(): Array<javax.security.cert.X509Certificate> = emptyArray()
+            override fun getLocalCertificates(): Array<java.security.cert.Certificate>? = null
+            override fun getPeerPrincipal(): java.security.Principal? = null
+            override fun getLocalPrincipal(): java.security.Principal? = null
+            override fun getCipherSuite(): String = "TLS_AES_128_GCM_SHA256"
+            override fun getProtocol(): String = "TLSv1.3"
+            override fun getPeerHost(): String = "music.remote-vpn.example"
+            override fun getPeerPort(): Int = 8443
+            override fun getPacketBufferSize(): Int = 16384
+            override fun getApplicationBufferSize(): Int = 16384
+        }
+
+        assertFalse(NetworkClient.verifyHostnameOrPin("music.remote-vpn.example", fakeSession) { _, _ -> false })
+
+        val pin = NetworkClient.computeSha256Hex(cert)
+        sm.trustCertPin("music.remote-vpn.example", 8443, pin)
+        assertTrue(NetworkClient.verifyHostnameOrPin("music.remote-vpn.example", fakeSession) { _, _ -> false })
+        assertFalse(NetworkClient.verifyHostnameOrPin("wrong-host.example", fakeSession) { _, _ -> false })
+    }
+
+    @Test
+    fun `SessionManager persists selected UI theme across restarts`() {
+        val ctx = FakeContext()
+        val prefs = FakeSharedPreferences()
+        val sm = SessionManager(ctx, prefs, FakeSharedPreferences())
+
+        assertEquals("obsidian-glass", sm.uiThemeId)
+        assertEquals("obsidian-glass", sm.uiThemeFlow.value)
+
+        sm.uiThemeId = "light-clean"
+        assertEquals("light-clean", sm.uiThemeId)
+        assertEquals("light-clean", sm.uiThemeFlow.value)
+
+        val restored = SessionManager(ctx, prefs, FakeSharedPreferences())
+        assertEquals("light-clean", restored.uiThemeId)
+
+        restored.uiThemeId = "minimal-blueprint"
+        assertEquals("minimal-blueprint", restored.uiThemeFlow.value)
+    }
+
+    @Test
+    fun `formatConnectErrorMessage detects UnknownHostException and formats actionable hint`() {
+        val dnsErr = RuntimeException("Connect fail", java.net.UnknownHostException("Unable to resolve host \"music.home\": No address associated with hostname"))
+        assertTrue(com.sentinel.music.presentation.auth.isUnknownHostThrowable(dnsErr))
+        val formatted = com.sentinel.music.presentation.auth.formatConnectErrorMessage(
+            e = dnsErr,
+            targetUrl = "https://music.home:8000",
+            isQrAuth = true
+        )
+        assertTrue(formatted.contains("music.home"))
+        assertTrue(formatted.contains("Private DNS"))
+
+        val authErr = Exception("HTTP 401 Unauthorized")
+        assertFalse(com.sentinel.music.presentation.auth.isUnknownHostThrowable(authErr))
+        val formatted401 = com.sentinel.music.presentation.auth.formatConnectErrorMessage(
+            e = authErr,
+            targetUrl = "https://192.168.1.50:8000",
+            isQrAuth = true
+        )
+        assertTrue(formatted401.contains("401"))
     }
 }

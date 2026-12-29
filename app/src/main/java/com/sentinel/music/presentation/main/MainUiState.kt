@@ -56,6 +56,21 @@ data class MoodCountsSummary(
 }
 
 @Immutable
+data class AppUpdateState(
+    val isChecking: Boolean = false,
+    val hasChecked: Boolean = false,
+    val lastCheckedAtMs: Long = 0L,
+    val availableVersion: String? = null,
+    val downloadUrl: String? = null,
+    val releasePageUrl: String? = null,
+    val expectedSha256: String? = null,
+    val checkMessage: String? = null,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Float = 0f,
+    val downloadStatusText: String? = null
+)
+
+@Immutable
 data class MainUiState(
     val selectedTab: MainTab = MainTab.HOME,
     val tracks: List<TrackDto> = emptyList(),
@@ -112,7 +127,6 @@ data class MainUiState(
     val isDevicesDialogOpen: Boolean = false,
     val hasPc: Boolean = false,
     val isPcOnline: Boolean = false,
-    val discoveredPc: com.sentinel.music.data.model.RemoteDeviceDto? = null,
     val isPcPlaybackHandoffEnabled: Boolean = true,
     val currentUsername: String = "",
     val isCurrentUserAdmin: Boolean = false,
@@ -123,5 +137,6 @@ data class MainUiState(
     val selectedPlaylistDetails: PlaylistDetailsDto? = null,
     val isLoadingPlaylists: Boolean = false,
     val playlistsError: String? = null,
-    val partyInfo: PartyInfoDto? = null
+    val partyInfo: PartyInfoDto? = null,
+    val appUpdate: AppUpdateState = AppUpdateState()
 )

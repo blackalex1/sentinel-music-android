@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun PlayerHeader(
@@ -34,6 +35,7 @@ fun PlayerHeader(
     onOpenDevices: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val displayFormat = audioFormat?.takeIf { it.isNotBlank() }?.uppercase() ?: "MP3"
     val isFlac = displayFormat.equals("FLAC", ignoreCase = true)
     Row(
@@ -47,7 +49,7 @@ fun PlayerHeader(
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowDown,
                 contentDescription = "Свернуть",
-                tint = Color.White,
+                tint = c.textPrimary,
                 modifier = Modifier.size(30.dp)
             )
         }
@@ -62,7 +64,7 @@ fun PlayerHeader(
                 text = if (activeDeviceName != null) "ИГРАЕТ НА: ${activeDeviceName.uppercase()}" else "СЕЙЧАС ИГРАЕТ",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (activeDeviceName != null) Color(0xFF1DB954) else Color.LightGray,
+                color = if (activeDeviceName != null) c.accentGreen else c.textSecondary,
                 letterSpacing = 1.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -72,12 +74,12 @@ fun PlayerHeader(
                 modifier = Modifier.padding(top = 2.dp)
             ) {
                 Surface(
-                    color = if (isFlac) Color(0xFF1DB954) else Color(0xFF444444),
+                    color = if (isFlac) c.accentGreen else c.bgElevated,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
                         text = displayFormat,
-                        color = Color.White,
+                        color = if (isFlac) c.textOnAccent else c.textSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -87,7 +89,7 @@ fun PlayerHeader(
                 Spacer(Modifier.width(6.dp))
 
                 Surface(
-                    color = if (isDownloaded) Color(0x331DB954) else Color(0x33BB86FC),
+                    color = if (isDownloaded) c.accentGreen.copy(alpha = 0.16f) else c.primaryTint,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Row(
@@ -97,13 +99,13 @@ fun PlayerHeader(
                         if (isDownloading) {
                             CircularProgressIndicator(
                                 strokeWidth = 1.5.dp,
-                                color = Color(0xFFBB86FC),
+                                color = c.primarySoft,
                                 modifier = Modifier.size(9.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "ЗАГРУЗКА",
-                                color = Color(0xFFBB86FC),
+                                color = c.primarySoft,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -111,13 +113,13 @@ fun PlayerHeader(
                             Icon(
                                 imageVector = Icons.Filled.CheckCircle,
                                 contentDescription = null,
-                                tint = Color(0xFF1DB954),
+                                tint = c.accentGreen,
                                 modifier = Modifier.size(10.dp)
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = "В КЕШЕ",
-                                color = Color(0xFF1DB954),
+                                color = c.accentGreen,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -125,13 +127,13 @@ fun PlayerHeader(
                             Icon(
                                 imageVector = Icons.Filled.Wifi,
                                 contentDescription = null,
-                                tint = Color(0xFFBB86FC),
+                                tint = c.primarySoft,
                                 modifier = Modifier.size(10.dp)
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = "ОНЛАЙН",
-                                color = Color(0xFFBB86FC),
+                                color = c.primarySoft,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -154,7 +156,7 @@ fun PlayerHeader(
                     Icon(
                         imageVector = if (isDownloaded) Icons.Filled.CloudDone else Icons.Filled.CloudDownload,
                         contentDescription = if (isDownloaded) "В кеше" else "Скачать в кеш",
-                        tint = if (isDownloaded) Color(0xFF1DB954) else Color.White,
+                        tint = if (isDownloaded) c.accentGreen else c.textPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -169,7 +171,7 @@ fun PlayerHeader(
                     Icon(
                         imageVector = Icons.Filled.Cast,
                         contentDescription = "Устройства воспроизведения (Sentinel Connect)",
-                        tint = if (activeDeviceName != null) Color(0xFF1DB954) else Color.White,
+                        tint = if (activeDeviceName != null) c.accentGreen else c.textPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -184,7 +186,7 @@ fun PlayerHeader(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = "Очередь воспроизведения",
-                        tint = Color.White,
+                        tint = c.textPrimary,
                         modifier = Modifier.size(22.dp)
                     )
                 }

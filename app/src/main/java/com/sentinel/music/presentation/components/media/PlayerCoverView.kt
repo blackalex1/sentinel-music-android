@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -98,13 +99,15 @@ fun PlayerCoverView(
                 )
             }
 
+            val c = SentinelTheme.colors
+
             Spacer(Modifier.height(10.dp))
 
             Text(
                 text = track.safeTitle,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = c.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -116,7 +119,7 @@ fun PlayerCoverView(
             Text(
                 text = track.safeArtist,
                 fontSize = 15.sp,
-                color = Color.LightGray,
+                color = c.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -126,7 +129,7 @@ fun PlayerCoverView(
                 Text(
                     text = track.album,
                     fontSize = 12.sp,
-                    color = Color.Gray,
+                    color = c.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -140,8 +143,8 @@ fun PlayerCoverView(
             Surface(
                 onClick = onOpenLyrics,
                 shape = CircleShape,
-                color = Color(0x228A2BE2),
-                border = BorderStroke(1.dp, Color(0x558A2BE2))
+                color = c.primaryTint,
+                border = BorderStroke(1.dp, c.borderHighlight)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -150,13 +153,13 @@ fun PlayerCoverView(
                     Icon(
                         imageVector = Icons.Filled.Lyrics,
                         contentDescription = null,
-                        tint = Color(0xFFD8B4FE),
+                        tint = c.primarySoft,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Текст песни и караоке",
-                        color = Color(0xFFE9D5FF),
+                        color = c.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )

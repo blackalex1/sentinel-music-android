@@ -8,12 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -23,9 +20,14 @@ import com.sentinel.music.data.session.SessionManager
 import com.sentinel.music.player.MusicService
 import com.sentinel.music.presentation.auth.LoginScreen
 import com.sentinel.music.presentation.main.MainScreen
-import kotlinx.coroutines.CoroutineScope
+import com.sentinel.music.ui.theme.SentinelAmbientBackdrop
+import com.sentinel.music.ui.theme.SentinelAppTheme
+import com.sentinel.music.ui.theme.SentinelThemeId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class MainActivity : ComponentActivity() {
 
@@ -48,6 +50,12 @@ class MainActivity : ComponentActivity() {
                     }
                 } catch (e: Exception) {
                     Log.w("MainActivity", "Не удалось подключиться к MediaController: ${e.message}")
+                    runOnUiThread {
+                        if (controllerFuture === future) {
+                            controllerFuture = null
+                        }
+                        mediaController = null
+                    }
                 }
             }, MoreExecutors.directExecutor())
         }
@@ -87,8 +95,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(background = Color(0xFF121212))) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF121212)) {
+            val selectedThemeIdRaw by sessionManager.uiThemeFlow.collectAsState()
+            val themeId = SentinelThemeId.fromId(selectedThemeIdRaw)
+            SentinelAppTheme(themeId = themeId) {
+                SentinelAmbientBackdrop(modifier = Modifier.fillMaxSize()) {
                     var isLoggedIn by remember { mutableStateOf(sessionManager.isLoggedIn) }
 
                     LaunchedEffect(isLoggedIn) {
@@ -97,7 +107,17 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (!isLoggedIn) {
+                    val hasValidUrl = remember(sessionManager.serverUrl) {
+                        sessionManager.serverUrl.trim().toHttpUrlOrNull() != null
+                    }
+
+                    if (!isLoggedIn || !hasValidUrl) {
+                        LaunchedEffect(hasValidUrl, isLoggedIn) {
+                            if (isLoggedIn && !hasValidUrl) {
+                                sessionManager.logout()
+                                isLoggedIn = false
+                            }
+                        }
                         LoginScreen(
                             sessionManager = sessionManager,
                             onLoginSuccess = {
@@ -115,15 +135,19 @@ class MainActivity : ComponentActivity() {
                             onLogout = {
                                 val hasSession = sessionManager.isLoggedIn && sessionManager.serverUrl.isNotBlank()
                                 val logoutApi = if (hasSession) api else null
-                                if (logoutApi != null) {
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        runCatching { logoutApi.logout() }
+                                lifecycleScope.launch {
+                                    if (logoutApi != null) {
+                                        withTimeoutOrNull(2500L) {
+                                            withContext(Dispatchers.IO) {
+                                                runCatching { logoutApi.logout() }
+                                            }
+                                        }
                                     }
+                                    releaseServiceAndController()
+                                    viewModelStore.clear()
+                                    sessionManager.logout()
+                                    isLoggedIn = false
                                 }
-                                releaseServiceAndController()
-                                viewModelStore.clear()
-                                sessionManager.logout()
-                                isLoggedIn = false
                             }
                         )
                     }

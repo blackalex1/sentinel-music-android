@@ -2,6 +2,7 @@ package com.sentinel.music.presentation.auth.components
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -26,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.sentinel.music.ui.theme.SentinelTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,8 @@ fun QrCameraScannerDialog(
         }
     }
 
+    val colors = SentinelTheme.colors
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -77,16 +81,18 @@ fun QrCameraScannerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(if (hasCameraPermission) Color.Black else colors.bgMain)
         ) {
             if (hasCameraPermission) {
                 var isScanned by remember { mutableStateOf(false) }
+                var isDisposed by remember { mutableStateOf(false) }
                 val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
                 val scanner = remember { BarcodeScanning.getClient() }
                 var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
                 DisposableEffect(lifecycleOwner) {
                     onDispose {
+                        isDisposed = true
                         runCatching { cameraProviderRef?.unbindAll() }
                         runCatching { scanner.close() }
                         cameraExecutor.shutdown()
@@ -99,7 +105,17 @@ fun QrCameraScannerDialog(
                         val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
                         cameraProviderFuture.addListener({
-                            val cameraProvider = cameraProviderFuture.get()
+                            if (isDisposed) return@addListener
+                            val cameraProvider = try {
+                                cameraProviderFuture.get()
+                            } catch (e: Exception) {
+                                Log.w("QrScanner", "Ошибка получения CameraProvider: ${e.message}")
+                                return@addListener
+                            }
+                            if (isDisposed) {
+                                runCatching { cameraProvider.unbindAll() }
+                                return@addListener
+                            }
                             cameraProviderRef = cameraProvider
                             val preview = Preview.Builder().build().also {
                                 it.setSurfaceProvider(previewView.surfaceProvider)
@@ -111,7 +127,7 @@ fun QrCameraScannerDialog(
 
                             imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
                                 val mediaImage = imageProxy.image
-                                if (mediaImage != null && !isScanned) {
+                                if (mediaImage != null && !isScanned && !isDisposed) {
                                     val inputImage = InputImage.fromMediaImage(
                                         mediaImage,
                                         imageProxy.imageInfo.rotationDegrees
@@ -120,12 +136,13 @@ fun QrCameraScannerDialog(
                                         .addOnSuccessListener { barcodes ->
                                             for (barcode in barcodes) {
                                                 val rawValue = barcode.rawValue
-                                                if (!rawValue.isNullOrBlank() && !isScanned) {
+                                                if (!rawValue.isNullOrBlank() && !isScanned && !isDisposed) {
                                                     isScanned = true
+                                                    runCatching { imageAnalysis.clearAnalyzer() }
                                                     try {
                                                         cameraProvider.unbindAll()
                                                     } catch (e: Exception) {
-                                                        e.printStackTrace()
+                                                        Log.w("QrScanner", "unbindAll failed: ${e.message}")
                                                     }
                                                     previewView.post {
                                                         onQrScanned(rawValue)
@@ -142,16 +159,18 @@ fun QrCameraScannerDialog(
                                 }
                             }
 
-                            try {
-                                cameraProvider.unbindAll()
-                                cameraProvider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    imageAnalysis
-                                )
-                            } catch (e: Exception) {
-                                e.printStackTrace()
+                            if (!isDisposed) {
+                                try {
+                                    cameraProvider.unbindAll()
+                                    cameraProvider.bindToLifecycle(
+                                        lifecycleOwner,
+                                        CameraSelector.DEFAULT_BACK_CAMERA,
+                                        preview,
+                                        imageAnalysis
+                                    )
+                                } catch (e: Exception) {
+                                    Log.w("QrScanner", "Camera bind failed: ${e.message}")
+                                }
                             }
                         }, ContextCompat.getMainExecutor(ctx))
 
@@ -165,7 +184,7 @@ fun QrCameraScannerDialog(
                     modifier = Modifier
                         .size(260.dp)
                         .align(Alignment.Center)
-                        .border(3.dp, Color(0xFFBB86FC), RoundedCornerShape(20.dp))
+                        .border(3.dp, colors.primarySoft, RoundedCornerShape(20.dp))
                 )
 
                 Text(
@@ -178,7 +197,7 @@ fun QrCameraScannerDialog(
                         .align(Alignment.Center)
                         .offset(y = 160.dp)
                         .padding(horizontal = 32.dp)
-                        .background(Color(0x99000000), RoundedCornerShape(8.dp))
+                        .background(Color(0xB3000000), RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             } else {
@@ -191,14 +210,17 @@ fun QrCameraScannerDialog(
                 ) {
                     Text(
                         text = "Требуется доступ к камере для сканирования QR-кода",
-                        color = Color.White,
+                        color = colors.textPrimary,
                         textAlign = TextAlign.Center,
                         fontSize = 16.sp
                     )
                     Spacer(Modifier.height(16.dp))
                     Button(
                         onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2))
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.textOnAccent
+                        )
                     ) {
                         Text("Разрешить доступ")
                     }
@@ -226,8 +248,8 @@ fun QrCameraScannerDialog(
                         onDismiss()
                         onManualInputClick()
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFBB86FC)),
-                    modifier = Modifier.background(Color(0x88000000), RoundedCornerShape(12.dp))
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.primarySoft),
+                    modifier = Modifier.background(Color(0xA6000000), RoundedCornerShape(12.dp))
                 ) {
                     Text("Ввести токен вручную", fontWeight = FontWeight.SemiBold)
                 }

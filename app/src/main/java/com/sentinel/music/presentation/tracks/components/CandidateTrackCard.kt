@@ -14,8 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun CandidateTrackCard(
@@ -46,18 +48,20 @@ fun CandidateTrackCard(
         vType.contains("remix") -> "Remix"
         else -> "Оригинал"
     }
+    val c = SentinelTheme.colors
     val vBadgeColor = when {
-        isExplicit -> Color(0xFFFF5252)
-        cFormat == "FLAC" || vType.contains("flac") -> Color(0xFF1DB954)
-        vType.contains("remix") || vType.contains("slowed") -> Color(0xFFE040FB)
-        else -> Color(0xFF8A2BE2)
+        isExplicit -> c.accentRose
+        cFormat == "FLAC" || vType.contains("flac") -> c.accentGreen
+        vType.contains("remix") || vType.contains("slowed") -> c.accentCyan
+        else -> c.primary
     }
 
     val canPreview = candidate["can_preview"] as? Boolean ?: true
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFF201C28),
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.borderColor),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -67,20 +71,20 @@ fun CandidateTrackCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
-                    color = Color(0xFF332B40),
+                    color = c.primaryTint,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
                         text = cSource,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD8B4FE),
+                        color = c.primarySoft,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
 
                 Surface(
-                    color = vBadgeColor.copy(alpha = 0.2f),
+                    color = vBadgeColor.copy(alpha = 0.18f),
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
@@ -93,13 +97,13 @@ fun CandidateTrackCard(
                 }
 
                 Surface(
-                    color = Color(0xFF2E2A38),
+                    color = c.bgWell,
                     shape = RoundedCornerShape(4.dp)
                 ) {
                     Text(
                         text = "$cFormat $cBitrateStr".trim(),
                         fontSize = 10.sp,
-                        color = Color.LightGray,
+                        color = c.textSecondary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
@@ -110,7 +114,7 @@ fun CandidateTrackCard(
             // Название и артист
             Text(
                 text = cTitle,
-                color = Color.White,
+                color = c.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -118,7 +122,7 @@ fun CandidateTrackCard(
             )
             Text(
                 text = cArtist,
-                color = Color.Gray,
+                color = c.textMuted,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -138,15 +142,16 @@ fun CandidateTrackCard(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp),
+                        border = BorderStroke(1.dp, if (isPlayingThis) c.accentGreen else c.borderColor),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (isPlayingThis) Color(0xFF1DB954) else Color.White
+                            contentColor = if (isPlayingThis) c.accentGreen else c.textPrimary
                         )
                     ) {
                         Icon(
                             imageVector = if (isPlayingThis) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                            tint = if (isPlayingThis) Color(0xFF1DB954) else Color.White
+                            tint = if (isPlayingThis) c.accentGreen else c.textPrimary
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -167,14 +172,14 @@ fun CandidateTrackCard(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF8A2BE2),
-                            disabledContainerColor = if (isDownloadedThis) Color(0xFF1DB954) else Color(0xFF4A3B66),
-                            contentColor = Color.White
+                            containerColor = if (isDownloadedThis) c.accentGreen else c.primary,
+                            disabledContainerColor = if (isDownloadedThis) c.accentGreen else c.primary.copy(alpha = 0.5f),
+                            contentColor = c.textOnAccent
                         )
                     ) {
                         if (isDownloadingThis) {
                             CircularProgressIndicator(
-                                color = Color.White,
+                                color = c.textOnAccent,
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(14.dp)
                             )
@@ -184,7 +189,7 @@ fun CandidateTrackCard(
                             Icon(
                                 Icons.Filled.Check,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = c.textOnAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -193,7 +198,7 @@ fun CandidateTrackCard(
                             Icon(
                                 Icons.Filled.Download,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = c.textOnAccent,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(6.dp))

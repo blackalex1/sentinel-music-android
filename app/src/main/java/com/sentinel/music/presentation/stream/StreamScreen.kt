@@ -38,6 +38,7 @@ import com.sentinel.music.presentation.stream.components.StreamControls
 import com.sentinel.music.presentation.stream.components.StreamHeader
 import com.sentinel.music.presentation.stream.components.StreamSettingsCard
 import com.sentinel.music.presentation.stream.models.STREAM_MOODS
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun StreamScreen(
@@ -63,8 +64,9 @@ fun StreamScreen(
         STREAM_MOODS.find { it.id == selectedMood } ?: STREAM_MOODS.first()
     }
 
+    val c = SentinelTheme.colors
     val animatedTopGlow by animateColorAsState(
-        targetValue = activeMoodObj.accentColor.copy(alpha = 0.28f),
+        targetValue = activeMoodObj.accentColor.copy(alpha = if (c.isDark) 0.24f else 0.14f),
         animationSpec = tween(durationMillis = 600),
         label = "GlowAnimation"
     )
@@ -76,8 +78,8 @@ fun StreamScreen(
                 Brush.verticalGradient(
                     colors = listOf(
                         animatedTopGlow,
-                        Color(0xFF101016),
-                        Color(0xFF09090C)
+                        Color.Transparent,
+                        Color.Transparent
                     )
                 )
             )
@@ -219,7 +221,7 @@ private fun StreamInactiveView(
             text = "Умный Поток",
             fontSize = 24.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = Color.White,
+            color = SentinelTheme.colors.textPrimary,
             textAlign = TextAlign.Center
         )
 
@@ -228,7 +230,7 @@ private fun StreamInactiveView(
         Text(
             text = "Умный бесконечный поток музыки,\nподобранный под ваш персональный вкус",
             fontSize = 13.sp,
-            color = Color(0xFF94A3B8),
+            color = SentinelTheme.colors.textMuted,
             textAlign = TextAlign.Center,
             lineHeight = 18.sp,
             modifier = Modifier.padding(horizontal = 24.dp)
@@ -238,7 +240,10 @@ private fun StreamInactiveView(
 
         Button(
             onClick = onStartStream,
-            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accentColor,
+                contentColor = SentinelTheme.colors.textOnAccent
+            ),
             shape = RoundedCornerShape(26.dp),
             contentPadding = PaddingValues(horizontal = 36.dp, vertical = 14.dp),
             elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp)
@@ -250,7 +255,7 @@ private fun StreamInactiveView(
                 Icon(
                     imageVector = Icons.Filled.PlayArrow,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = SentinelTheme.colors.textOnAccent,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -258,7 +263,7 @@ private fun StreamInactiveView(
                     text = "Запустить Поток",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = SentinelTheme.colors.textOnAccent,
                     letterSpacing = 0.5.sp
                 )
             }

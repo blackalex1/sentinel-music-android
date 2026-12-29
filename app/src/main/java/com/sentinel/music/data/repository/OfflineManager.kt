@@ -8,11 +8,14 @@ import android.net.Uri
 import com.sentinel.music.data.model.TrackDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -63,8 +66,12 @@ class OfflineManager(
     private val _downloadingTrackIds = MutableStateFlow<Set<Int>>(emptySet())
     val downloadingTrackIds: StateFlow<Set<Int>> = _downloadingTrackIds.asStateFlow()
 
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
-        refreshDownloadedCache()
+        ioScope.launch {
+            refreshDownloadedCache()
+        }
     }
 
     fun isWifiConnected(): Boolean {
@@ -104,8 +111,23 @@ class OfflineManager(
         if (!safeFmt.isNullOrEmpty()) {
             val fileName = "$trackId.$safeFmt"
             if (downloadedCache[fileName] == true) return true
+            val f = getLocalAudioFile(trackId, safeFmt)
+            if (f.isFile && !f.name.endsWith(".tmp") && f.length() > 0L) {
+                downloadedCache[f.name] = true
+                _downloadedTrackIds.update { it + trackId }
+                return true
+            }
         }
-        return _downloadedTrackIds.value.contains(trackId)
+        if (_downloadedTrackIds.value.contains(trackId)) return true
+        val matched = offlineAudioDir.listFiles()?.firstOrNull {
+            it.isFile && !it.name.endsWith(".tmp") && it.name.substringBefore('.') == trackId.toString() && it.length() > 0L
+        }
+        if (matched != null) {
+            downloadedCache[matched.name] = true
+            _downloadedTrackIds.update { it + trackId }
+            return true
+        }
+        return false
     }
 
     /**
@@ -129,7 +151,7 @@ class OfflineManager(
         }
         // Проверяем, может файл сохранен с другим расширением
         val anyExisting = offlineAudioDir.listFiles()?.firstOrNull {
-            it.name.substringBefore('.') == trackId.toString() && it.length() > 0
+            it.isFile && !it.name.endsWith(".tmp") && it.name.substringBefore('.') == trackId.toString() && it.length() > 0
         }
         if (anyExisting != null) {
             return Uri.fromFile(anyExisting)
@@ -213,7 +235,7 @@ class OfflineManager(
             }
             _downloadedTrackIds.update { it - track.id }
             newDeferred.complete(false)
-            e.printStackTrace()
+            android.util.Log.w("OfflineManager", "Ошибка скачивания трека ${track.id}: ${e.message}")
             return@withContext false
         } finally {
             inFlightDownloads.remove(track.id, newDeferred)
@@ -272,9 +294,14 @@ class OfflineManager(
      * Очищает сохраненные треки с телефона.
      */
     fun clearOfflineCache() {
+        inFlightDownloads.values.forEach { deferred ->
+            deferred.cancel()
+        }
+        inFlightDownloads.clear()
         offlineAudioDir.listFiles()?.forEach { it.delete() }
         offlineLyricsDir.listFiles()?.forEach { it.delete() }
         downloadedCache.clear()
         _downloadedTrackIds.value = emptySet()
+        _downloadingTrackIds.value = emptySet()
     }
 }

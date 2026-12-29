@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.media.TrackCover
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlin.math.roundToInt
 
 @Composable
@@ -44,6 +45,7 @@ fun StreamHeader(
     onNextStreamTrack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val animatedOffset by animateFloatAsState(
         targetValue = dragOffset,
@@ -59,9 +61,9 @@ fun StreamHeader(
     ) {
         // Бейдж статуса потока
         Surface(
-            color = Color(0x338A2BE2),
+            color = c.primaryTint,
             shape = CircleShape,
-            border = BorderStroke(1.dp, Color(0x4D8A2BE2))
+            border = BorderStroke(1.dp, c.borderHighlight)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
@@ -70,13 +72,13 @@ fun StreamHeader(
                 Icon(
                     imageVector = Icons.Filled.ElectricBolt,
                     contentDescription = null,
-                    tint = Color(0xFFD8B4FE),
+                    tint = c.primarySoft,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "ПОТОК АКТИВЕН",
-                    color = Color(0xFFF3E8FF),
+                    color = c.textPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
@@ -138,7 +140,7 @@ fun StreamHeader(
             text = currentTrack?.title ?: "Запуск Потока...",
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = c.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -147,7 +149,7 @@ fun StreamHeader(
         Text(
             text = currentTrack?.artist ?: "Sentinel AI Music",
             fontSize = 13.sp,
-            color = Color(0xFF94A3B8),
+            color = c.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
@@ -156,13 +158,13 @@ fun StreamHeader(
 
         if (currentTrack?.safeAudioFormat?.equals("flac", ignoreCase = true) == true) {
             Surface(
-                color = Color(0xFF1DB954),
+                color = c.accentGreen,
                 shape = RoundedCornerShape(4.dp),
                 modifier = Modifier.padding(top = 5.dp)
             ) {
                 Text(
                     text = "FLAC LOSSLESS",
-                    color = Color.White,
+                    color = c.textOnAccent,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

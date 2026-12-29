@@ -54,6 +54,7 @@ class LibraryLoaderModule(
     fun loadInitialData() {
         val currentSort = uiStateFlow.value.trackSortOrder.apiParam
         val isRecentSort = currentSort == TrackSortOrder.RECENT.apiParam
+        uiStateFlow.update { it.copy(errorMessage = null) }
         scope.launch {
             // 0. Синхронизируем актуальные данные профиля пользователя (username, isAdmin) с сервера
             try {
@@ -111,7 +112,8 @@ class LibraryLoaderModule(
                         hasMoreRecents = if (isRecentSort) false else it.hasMoreRecents,
                         isLoadingMoreRecents = if (isRecentSort) false else it.isLoadingMoreRecents,
                         isLoadingTracks = false,
-                        totalServerTracksCount = effectiveTotal
+                        totalServerTracksCount = effectiveTotal,
+                        errorMessage = null
                     )
                 }
 
@@ -143,7 +145,11 @@ class LibraryLoaderModule(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("LibraryLoader", "Ошибка загрузки списка треков: ${e.message}")
-                uiStateFlow.update { it.copy(isLoadingTracks = false, errorMessage = e.localizedMessage) }
+                val formatted = com.sentinel.music.presentation.auth.formatConnectErrorMessage(
+                    e = e,
+                    targetUrl = sessionManager.serverUrl
+                )
+                uiStateFlow.update { it.copy(isLoadingTracks = false, errorMessage = formatted) }
             }
 
             // 3. Отдельный /api/tracks/recent нужен только при нестандартной сортировке на вкладке «Треки» или фоллбэке
@@ -222,6 +228,11 @@ class LibraryLoaderModule(
                     runCatching { api.refreshTrackLyrics(trackId) }
                 }
                 lyricsRepository.invalidateTrack(trackId)
+                com.sentinel.music.presentation.components.media.TrackCoverCache.invalidateTrack(
+                    context = sessionManager.context,
+                    trackId = trackId,
+                    serverUrl = sessionManager.serverUrl
+                )
                 if (uiStateFlow.value.currentTrack?.id == trackId) {
                     val freshLyrics = lyricsRepository.getLyrics(trackId)
                     if (uiStateFlow.value.currentTrack?.id == trackId) {

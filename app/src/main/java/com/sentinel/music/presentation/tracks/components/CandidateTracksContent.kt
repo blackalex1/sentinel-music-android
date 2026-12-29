@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun CandidateTracksContent(
@@ -45,6 +46,7 @@ fun CandidateTracksContent(
     onDownloadCandidate: (Map<String, Any?>) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -72,13 +74,13 @@ fun CandidateTracksContent(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF8A2BE2),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF23202A),
-                        labelColor = Color.LightGray
+                        selectedContainerColor = c.primary,
+                        selectedLabelColor = c.textOnAccent,
+                        containerColor = c.bgCard,
+                        labelColor = c.textSecondary
                     ),
                     border = FilterChipDefaults.filterChipBorder(
-                        borderColor = if (isSelected) Color(0xFF8A2BE2) else Color(0xFF383444),
+                        borderColor = if (isSelected) c.primary else c.borderColor,
                         enabled = true,
                         selected = isSelected
                     )
@@ -99,15 +101,16 @@ fun CandidateTracksContent(
                     modifier = Modifier.padding(horizontal = 24.dp)
                 ) {
                     Surface(
-                        color = Color(0xFF231F2E),
+                        color = c.bgCard,
                         shape = RoundedCornerShape(20.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, c.borderColor),
                         modifier = Modifier.size(80.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Filled.TravelExplore,
                                 contentDescription = null,
-                                tint = Color(0xFFBB86FC),
+                                tint = c.primarySoft,
                                 modifier = Modifier.size(40.dp)
                             )
                         }
@@ -115,14 +118,14 @@ fun CandidateTracksContent(
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = "Глобальный поиск треков",
-                        color = Color.White,
+                        color = c.textPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Введите название трека или исполнителя в поле поиска выше для поиска и загрузки через подключенные плагины сервера.",
-                        color = Color.Gray,
+                        color = c.textMuted,
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -138,11 +141,11 @@ fun CandidateTracksContent(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color(0xFF8A2BE2), strokeWidth = 3.dp)
+                    CircularProgressIndicator(color = c.primary, strokeWidth = 3.dp)
                     Spacer(Modifier.height(16.dp))
                     Text(
                         text = "Поиск по подключенным плагинам сервера...",
-                        color = Color.LightGray,
+                        color = c.textSecondary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -160,20 +163,20 @@ fun CandidateTracksContent(
                     Icon(
                         imageVector = Icons.Filled.SearchOff,
                         contentDescription = null,
-                        tint = Color.Gray,
+                        tint = c.textMuted,
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Новых треков не найдено",
-                        color = Color.White,
+                        color = c.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Попробуйте изменить запрос. Если поиск ничего не находит, возможно, на сервере не подключены плагины скачивания.",
-                        color = Color.Gray,
+                        color = c.textMuted,
                         fontSize = 13.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp)
@@ -196,7 +199,7 @@ fun CandidateTracksContent(
                     Text(
                         text = "Найдено во внешних источниках: ${filteredCandidates.size}",
                         fontSize = 13.sp,
-                        color = Color.Gray,
+                        color = c.textMuted,
                         fontWeight = FontWeight.Medium
                     )
                     if (searchQuery.isNotBlank() && !isSearchVisible) {
@@ -204,7 +207,7 @@ fun CandidateTracksContent(
                         Text(
                             text = "• Сбросить",
                             fontSize = 12.sp,
-                            color = Color(0xFFBB86FC),
+                            color = c.primarySoft,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable {
                                 onResetSearch()

@@ -116,4 +116,18 @@ class DspAudioAndEqTest {
         assertFalse(File(lyricsDir, "101.json").exists())
         assertFalse(om.isTrackDownloaded(101, "flac"))
     }
+
+    @Test
+    fun `EqualizerManager preserves balanced night hard soft and off limiter modes`() {
+        val ctx = FakeContext()
+        val prefs = FakeSharedPreferences()
+        val eqManager = EqualizerManager.createForTest(ctx, prefs)
+
+        for (mode in listOf("off", "soft", "balanced", "hard", "night")) {
+            eqManager.setLimiterMode(mode.uppercase())
+            assertEquals(mode, eqManager.state.value.limiterMode)
+        }
+        eqManager.setLimiterMode("invalid_mode")
+        assertEquals("soft", eqManager.state.value.limiterMode)
+    }
 }

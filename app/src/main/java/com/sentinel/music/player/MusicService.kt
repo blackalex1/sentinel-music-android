@@ -66,20 +66,68 @@ class MusicService : MediaSessionService() {
         const val ACTION_REACTIONS_CHANGED = "com.sentinel.music.ACTION_REACTIONS_CHANGED"
         const val ACTION_SYNC_REMOTE_STATE = "com.sentinel.music.ACTION_SYNC_REMOTE_STATE"
         const val ACTION_CLEAR_REMOTE_STATE = "com.sentinel.music.ACTION_CLEAR_REMOTE_STATE"
+        const val ACTION_PAUSE_LOCAL = "com.sentinel.music.ACTION_PAUSE_LOCAL"
         const val EXTRA_REMOTE_HANDLED_BY_SERVICE = "EXTRA_REMOTE_HANDLED_BY_SERVICE"
     }
 
     private var rawPlayer: ExoPlayer? = null
+    private val serviceSessionManager: SessionManager by lazy { SessionManager(applicationContext) }
     private var isRemoteMode: Boolean = false
     private var remoteDeviceId: String? = null
     private var remoteIsPlaying: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remoteTrackMediaItem: MediaItem? = null
     private var remotePositionMs: Long = 0L
+    private var remotePositionAnchorElapsedMs: Long = 0L
     private var remoteDurationMs: Long = 0L
+    private var remoteRepeatMode: Int = Player.REPEAT_MODE_OFF
+    private var remoteShuffleEnabled: Boolean = false
     private var forwardingPlayer: ForwardingPlayer? = null
     private val sessionListeners = mutableListOf<Player.Listener>()
     private var remoteTimeline: androidx.media3.common.Timeline = androidx.media3.common.Timeline.EMPTY
+    private val coverBitmapCache = object : android.util.LruCache<String, Bitmap>(16) {}
+
+    private fun computeEffectiveRemotePositionMs(): Long {
+        val elapsed = if (remoteIsPlaying && remotePositionAnchorElapsedMs > 0L) {
+            (android.os.SystemClock.elapsedRealtime() - remotePositionAnchorElapsedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val pos = (remotePositionMs + elapsed).coerceAtLeast(0L)
+        return if (remoteDurationMs > 0L) pos.coerceAtMost(remoteDurationMs) else pos
+    }
+
+    private fun decodeSampledBitmap(
+        decodeBounds: (BitmapFactory.Options) -> Bitmap?,
+        maxDim: Int = 640
+    ): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        decodeBounds(boundsOpts)
+        val outW = boundsOpts.outWidth
+        val outH = boundsOpts.outHeight
+        if (outW <= 0 || outH <= 0) return null
+
+        var inSampleSize = 1
+        while ((outW / inSampleSize) > maxDim * 2 || (outH / inSampleSize) > maxDim * 2) {
+            inSampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val sampled = decodeBounds(decodeOpts) ?: return null
+        if (sampled.width <= maxDim && sampled.height <= maxDim) {
+            return sampled
+        }
+        val scale = maxDim.toFloat() / maxOf(sampled.width, sampled.height)
+        val targetW = (sampled.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (sampled.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(sampled, targetW, targetH, true)
+        if (scaled !== sampled) {
+            sampled.recycle()
+        }
+        return scaled
+    }
 
     private fun dispatchRemoteNotificationCommand(command: String, payload: Map<String, Any?>? = null): Boolean {
         val targetId = remoteDeviceId ?: return false
@@ -89,7 +137,7 @@ class MusicService : MediaSessionService() {
         } else {
             serviceScope.launch {
                 runCatching {
-                    val sm = SessionManager(this@MusicService)
+                    val sm = serviceSessionManager
                     if (sm.isLoggedIn && sm.serverUrl.isNotBlank()) {
                         val api = NetworkClient.createApiService(sm)
                         api.sendRemoteCommand(
@@ -136,18 +184,10 @@ class MusicService : MediaSessionService() {
         override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
         override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
-            val originalBitmap = BitmapFactory.decodeByteArray(data, 0, data.size)
-            return if (originalBitmap != null) {
-                val maxDim = 640
-                val bitmap = if (originalBitmap.width > maxDim || originalBitmap.height > maxDim) {
-                    val scale = maxDim.toFloat() / maxOf(originalBitmap.width, originalBitmap.height)
-                    Bitmap.createScaledBitmap(
-                        originalBitmap,
-                        (originalBitmap.width * scale).toInt(),
-                        (originalBitmap.height * scale).toInt(),
-                        true
-                    )
-                } else originalBitmap
+            val bitmap = decodeSampledBitmap({ opts ->
+                BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+            })
+            return if (bitmap != null) {
                 Futures.immediateFuture(bitmap)
             } else {
                 Futures.immediateFailedFuture(IllegalArgumentException("Failed to decode cover bitmap"))
@@ -155,28 +195,29 @@ class MusicService : MediaSessionService() {
         }
 
         override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-            val future = SettableFuture.create<Bitmap>()
+            val cacheKey = AudioCacheManager.buildCacheKey(uri)
+            val cached = coverBitmapCache.get(cacheKey)
+            if (cached != null && !cached.isRecycled) {
+                return Futures.immediateFuture(cached)
+            }
 
+            val future = SettableFuture.create<Bitmap>()
             if (uri.scheme == "file") {
-                try {
-                    val originalBitmap = BitmapFactory.decodeFile(uri.path)
-                    if (originalBitmap != null) {
-                        val maxDim = 640
-                        val bitmap = if (originalBitmap.width > maxDim || originalBitmap.height > maxDim) {
-                            val scale = maxDim.toFloat() / maxOf(originalBitmap.width, originalBitmap.height)
-                            Bitmap.createScaledBitmap(
-                                originalBitmap,
-                                (originalBitmap.width * scale).toInt(),
-                                (originalBitmap.height * scale).toInt(),
-                                true
-                            )
-                        } else originalBitmap
-                        future.set(bitmap)
-                    } else {
-                        future.setException(IllegalArgumentException("Failed to decode local file: $uri"))
+                serviceScope.launch {
+                    try {
+                        val path = uri.path
+                        val bitmap = if (!path.isNullOrBlank()) {
+                            decodeSampledBitmap({ opts -> BitmapFactory.decodeFile(path, opts) })
+                        } else null
+                        if (bitmap != null) {
+                            coverBitmapCache.put(cacheKey, bitmap)
+                            future.set(bitmap)
+                        } else {
+                            future.setException(IllegalArgumentException("Failed to decode local file: $uri"))
+                        }
+                    } catch (e: Exception) {
+                        future.setException(e)
                     }
-                } catch (e: Exception) {
-                    future.setException(e)
                 }
                 return future
             }
@@ -195,18 +236,11 @@ class MusicService : MediaSessionService() {
                         }
                         val bytes = response.body?.bytes()
                         if (bytes != null && bytes.isNotEmpty()) {
-                            val originalBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                            if (originalBitmap != null) {
-                                val maxDim = 640
-                                val bitmap = if (originalBitmap.width > maxDim || originalBitmap.height > maxDim) {
-                                    val scale = maxDim.toFloat() / maxOf(originalBitmap.width, originalBitmap.height)
-                                    Bitmap.createScaledBitmap(
-                                        originalBitmap,
-                                        (originalBitmap.width * scale).toInt(),
-                                        (originalBitmap.height * scale).toInt(),
-                                        true
-                                    )
-                                } else originalBitmap
+                            val bitmap = decodeSampledBitmap({ opts ->
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                            })
+                            if (bitmap != null) {
+                                coverBitmapCache.put(cacheKey, bitmap)
                                 future.set(bitmap)
                             } else {
                                 future.setException(IllegalArgumentException("Failed to decode HTTP cover bitmap"))
@@ -237,6 +271,7 @@ class MusicService : MediaSessionService() {
                 .add(SessionCommand(ACTION_UPDATE_REACTIONS, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_SYNC_REMOTE_STATE, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_CLEAR_REMOTE_STATE, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_PAUSE_LOCAL, Bundle.EMPTY))
                 .build()
 
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -276,19 +311,27 @@ class MusicService : MediaSessionService() {
                 }
                 ACTION_SYNC_REMOTE_STATE -> {
                     val trackId = args.getInt("TRACK_ID", -1)
-                    if (trackId != -1) {
-                        val title = args.getString("TITLE", "")
-                        val artist = args.getString("ARTIST", "")
-                        val album = args.getString("ALBUM", "Sentinel Music")
-                        val coverUrl = args.getString("COVER_URL", "")
-                        val isPlaying = args.getBoolean("IS_PLAYING", false)
-                        val isLiked = args.getBoolean("IS_LIKED", false)
-                        val isDisliked = args.getBoolean("IS_DISLIKED", false)
-                        val posMs = args.getLong("POSITION_MS", 0L)
-                        val durMs = args.getLong("DURATION_MS", 0L)
-                        val devId = args.getString("DEVICE_ID", null)
-                        val devName = args.getString("DEVICE_NAME", "")
+                    val title = args.getString("TITLE", "")
+                    val artist = args.getString("ARTIST", "")
+                    val album = args.getString("ALBUM", "Sentinel Music")
+                    val coverUrl = args.getString("COVER_URL", "")
+                    val isPlaying = args.getBoolean("IS_PLAYING", false)
+                    val isLiked = args.getBoolean("IS_LIKED", false)
+                    val isDisliked = args.getBoolean("IS_DISLIKED", false)
+                    val posMs = args.getLong("POSITION_MS", 0L)
+                    val durMs = args.getLong("DURATION_MS", 0L)
+                    val devId = args.getString("DEVICE_ID", null)
+                    val devName = args.getString("DEVICE_NAME", "")
+                    val repeatModeStr = args.getString("REPEAT_MODE", "off")
+                    val isShuffle = args.getBoolean("IS_SHUFFLE", false)
 
+                    if (trackId != -1 || devId != null || title.isNotBlank()) {
+                        remoteRepeatMode = when (repeatModeStr.lowercase()) {
+                            "one" -> Player.REPEAT_MODE_ONE
+                            "all" -> Player.REPEAT_MODE_ALL
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        remoteShuffleEnabled = isShuffle
                         setRemotePlaybackState(
                             trackId = trackId,
                             title = title,
@@ -309,6 +352,13 @@ class MusicService : MediaSessionService() {
                     clearRemotePlaybackState()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
+                ACTION_PAUSE_LOCAL -> {
+                    try {
+                        rawPlayer?.playWhenReady = false
+                        rawPlayer?.pause()
+                    } catch (_: Exception) {}
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
             }
 
             val currentMediaId = session.player.currentMediaItem?.mediaId?.toIntOrNull()
@@ -317,8 +367,7 @@ class MusicService : MediaSessionService() {
                     ACTION_LIKE -> {
                         serviceScope.launch {
                             try {
-                                val sessionManager = SessionManager(this@MusicService)
-                                val api = NetworkClient.createApiService(sessionManager)
+                                val api = NetworkClient.createApiService(serviceSessionManager)
                                 val res = api.setReaction(currentMediaId, isLike = true)
                                 withContext(Dispatchers.Main) {
                                     session.setCustomLayout(createNotificationButtons(res.isLiked, res.isDisliked))
@@ -341,15 +390,14 @@ class MusicService : MediaSessionService() {
                                     }
                                 }
                             } catch (e: Exception) {
-                                e.printStackTrace()
+                                android.util.Log.w("MusicService", "Ошибка ACTION_LIKE: ${e.message}")
                             }
                         }
                     }
                     ACTION_DISLIKE -> {
                         serviceScope.launch {
                             try {
-                                val sessionManager = SessionManager(this@MusicService)
-                                val api = NetworkClient.createApiService(sessionManager)
+                                val api = NetworkClient.createApiService(serviceSessionManager)
                                 val res = api.setReaction(currentMediaId, isLike = false)
                                 withContext(Dispatchers.Main) {
                                     session.setCustomLayout(createNotificationButtons(res.isLiked, res.isDisliked))
@@ -370,10 +418,12 @@ class MusicService : MediaSessionService() {
                                             )
                                         )
                                     }
-                                    session.player.seekToNextMediaItem()
+                                    if (res.isDisliked) {
+                                        session.player.seekToNextMediaItem()
+                                    }
                                 }
                             } catch (e: Exception) {
-                                e.printStackTrace()
+                                android.util.Log.w("MusicService", "Ошибка ACTION_DISLIKE: ${e.message}")
                             }
                         }
                     }
@@ -438,10 +488,12 @@ class MusicService : MediaSessionService() {
         remoteTrackMediaItem = remoteItem
         remoteIsPlaying = isPlaying
         remotePositionMs = positionMs
+        remotePositionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
         remoteDurationMs = durationMs
 
         // Локальный плеер ставим на паузу, чтобы звук шел только с удаленного устройства
         try {
+            rawPlayer?.playWhenReady = false
             rawPlayer?.pause()
         } catch (_: Exception) {}
 
@@ -496,8 +548,7 @@ class MusicService : MediaSessionService() {
         mediaSession?.let { session ->
             mainHandler.post {
                 try {
-                    val startInForeground = isPlaying || (isRemoteMode && remoteTrackMediaItem != null)
-                    onUpdateNotification(session, startInForeground)
+                    onUpdateNotification(session, isPlaying)
                 } catch (e: Exception) {
                     android.util.Log.w("MusicService", "Ошибка обновления уведомления: ${e.message}")
                 }
@@ -586,6 +637,10 @@ class MusicService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         rawPlayer = playerInstance
+
+        serviceScope.launch {
+            runCatching { AudioCacheManager.warmCache(this@MusicService) }
+        }
 
         EqualizerManager.getInstance(this).attachAudioSession(playerInstance.audioSessionId)
         playerInstance.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -705,7 +760,7 @@ class MusicService : MediaSessionService() {
 
             override fun getCurrentPosition(): Long {
                 if (isRemoteMode) {
-                    return remotePositionMs
+                    return computeEffectiveRemotePositionMs()
                 }
                 return super.getCurrentPosition()
             }
@@ -719,7 +774,7 @@ class MusicService : MediaSessionService() {
 
             override fun getContentPosition(): Long {
                 if (isRemoteMode) {
-                    return remotePositionMs
+                    return computeEffectiveRemotePositionMs()
                 }
                 return super.getContentPosition()
             }
@@ -794,6 +849,7 @@ class MusicService : MediaSessionService() {
             override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
                 if (isRemoteMode) {
                     remotePositionMs = positionMs
+                    remotePositionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
                     val listenersCopy = ArrayList(sessionListeners)
                     for (l in listenersCopy) {
                         l.onPositionDiscontinuity(
@@ -819,6 +875,7 @@ class MusicService : MediaSessionService() {
 
             override fun play() {
                 if (isRemoteMode) {
+                    remotePositionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
                     remoteIsPlaying = true
                     val listenersCopy = ArrayList(sessionListeners)
                     for (l in listenersCopy) {
@@ -838,6 +895,8 @@ class MusicService : MediaSessionService() {
 
             override fun pause() {
                 if (isRemoteMode) {
+                    remotePositionMs = computeEffectiveRemotePositionMs()
+                    remotePositionAnchorElapsedMs = android.os.SystemClock.elapsedRealtime()
                     remoteIsPlaying = false
                     val listenersCopy = ArrayList(sessionListeners)
                     for (l in listenersCopy) {
@@ -853,6 +912,39 @@ class MusicService : MediaSessionService() {
                     return
                 }
                 super.pause()
+            }
+
+            override fun getRepeatMode(): Int {
+                return if (isRemoteMode) remoteRepeatMode else super.getRepeatMode()
+            }
+
+            override fun setRepeatMode(repeatMode: Int) {
+                if (isRemoteMode) {
+                    remoteRepeatMode = repeatMode
+                    val modeStr = when (repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "one"
+                        Player.REPEAT_MODE_ALL -> "all"
+                        else -> "off"
+                    }
+                    ArrayList(sessionListeners).forEach { it.onRepeatModeChanged(repeatMode) }
+                    dispatchRemoteNotificationCommand("REPEAT", mapOf("repeat_mode" to modeStr))
+                    return
+                }
+                super.setRepeatMode(repeatMode)
+            }
+
+            override fun getShuffleModeEnabled(): Boolean {
+                return if (isRemoteMode) remoteShuffleEnabled else super.getShuffleModeEnabled()
+            }
+
+            override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+                if (isRemoteMode) {
+                    remoteShuffleEnabled = shuffleModeEnabled
+                    ArrayList(sessionListeners).forEach { it.onShuffleModeEnabledChanged(shuffleModeEnabled) }
+                    dispatchRemoteNotificationCommand("SHUFFLE", mapOf("is_shuffle" to shuffleModeEnabled))
+                    return
+                }
+                super.setShuffleModeEnabled(shuffleModeEnabled)
             }
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
@@ -987,6 +1079,7 @@ class MusicService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        coverBitmapCache.evictAll()
         serviceScope.cancel()
         EqualizerManager.getInstance(this).release()
         mediaSession?.run {

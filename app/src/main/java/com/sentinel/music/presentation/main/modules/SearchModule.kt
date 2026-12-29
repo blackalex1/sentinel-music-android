@@ -1,5 +1,6 @@
 package com.sentinel.music.presentation.main.modules
 
+import android.util.Log
 import com.sentinel.music.data.api.MusicApiService
 import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
@@ -79,7 +80,7 @@ class SearchModule(
                 }.distinctBy { it.id }
                 uiStateFlow.update { it.copy(searchResults = results, isSearching = false) }
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.w("SearchModule", "Ошибка поиска в медиатеке: ${e.message}")
                 uiStateFlow.update { it.copy(isSearching = false) }
             }
         }
@@ -192,7 +193,7 @@ class SearchModule(
                 if (cid.isNotBlank()) {
                     uiStateFlow.update { it.copy(downloadingCandidateIds = it.downloadingCandidateIds - cid) }
                 }
-                e.printStackTrace()
+                Log.w("SearchModule", "Ошибка скачивания кандидата: ${e.message}")
                 var errorMsg = e.localizedMessage
                 if (e is retrofit2.HttpException) {
                     try {
@@ -215,6 +216,11 @@ class SearchModule(
     fun updateReplacedTrack(updatedTrack: TrackDto) {
         AudioCacheManager.invalidateTrack(sessionManager.context, updatedTrack.id)
         lyricsRepository.invalidateTrack(updatedTrack.id)
+        com.sentinel.music.presentation.components.media.TrackCoverCache.invalidateTrack(
+            context = sessionManager.context,
+            trackId = updatedTrack.id,
+            serverUrl = sessionManager.serverUrl
+        )
         uiStateFlow.update { it.updateTrackInCollections(updatedTrack.id) { updatedTrack } }
 
         scope.launch(Dispatchers.IO) {

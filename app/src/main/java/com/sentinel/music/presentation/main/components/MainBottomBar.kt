@@ -9,6 +9,7 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.media.MiniPlayer
 import com.sentinel.music.presentation.navigation.AppBottomNavigation
 import com.sentinel.music.presentation.navigation.MainTab
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -32,7 +33,8 @@ fun MainBottomBar(
     progressMsFlow: StateFlow<Long>? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.background(Color(0xFF141218))) {
+    val c = SentinelTheme.colors
+    Column(modifier = modifier.background(c.bgChrome)) {
         // Закрепленный мини-плеер над табами (показываем, если не на Потоке, либо если поток не активен)
         if (selectedTab != MainTab.STREAM || !isStreamActive) {
             MiniPlayer(

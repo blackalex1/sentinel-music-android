@@ -23,9 +23,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.session.SessionManager
+import com.sentinel.music.data.update.AppUpdateHelper
 import com.sentinel.music.presentation.main.MainUiState
 import com.sentinel.music.presentation.main.MainViewModel
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -37,7 +37,6 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     var showClearOfflineDialog by remember { mutableStateOf(false) }
     var showClearStreamDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -68,259 +67,19 @@ fun SettingsScreen(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.6"
     }
-    var isCheckingAppUpdate by remember { mutableStateOf(false) }
-    var updateAvailableVersion by remember { mutableStateOf<String?>(null) }
-    var updateDownloadUrl by remember { mutableStateOf<String?>(null) }
-    var updateExpectedSha256 by remember { mutableStateOf<String?>(null) }
-    var updateCheckMessage by remember { mutableStateOf<String?>("Проверка актуальности...") }
-
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var downloadProgress by remember { mutableStateOf(0f) }
-    var downloadStatusText by remember { mutableStateOf<String?>(null) }
-
-    fun verifyDownloadedApk(apkFile: java.io.File, expectedSha256: String?): String? {
-        if (!apkFile.exists() || apkFile.length() == 0L) {
-            return "Скачанный файл обновления пуст"
-        }
-        if (!expectedSha256.isNullOrBlank()) {
-            val cleanExpected = expectedSha256.removePrefix("sha256:").trim().lowercase()
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-            apkFile.inputStream().use { input ->
-                val buf = ByteArray(16384)
-                var read: Int
-                while (input.read(buf).also { read = it } != -1) {
-                    digest.update(buf, 0, read)
-                }
-            }
-            val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
-            if (actualHex != cleanExpected) {
-                return "Контрольная сумма SHA-256 обновления не совпадает"
-            }
-        }
-        // Верификация подписи APK (совпадает ли подпись с текущим установленным приложением)
-        val pm = context.packageManager
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            @Suppress("DEPRECATION")
-            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                ?: return "Поврежденный пакет APK"
-            val installedInfo = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-            val newSigs = archiveInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
-            val curSigs = installedInfo.signingInfo?.apkContentsSigners?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
-            if (newSigs.isEmpty() || newSigs != curSigs) {
-                return "Подпись APK обновления не совпадает с установленным приложением"
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, android.content.pm.PackageManager.GET_SIGNATURES)
-                ?: return "Поврежденный пакет APK"
-            @Suppress("DEPRECATION")
-            val installedInfo = pm.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNATURES)
-            @Suppress("DEPRECATION")
-            val newSigs = archiveInfo.signatures?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
-            @Suppress("DEPRECATION")
-            val curSigs = installedInfo.signatures?.map { it.toByteArray().contentHashCode() }?.toSet().orEmpty()
-            if (newSigs.isEmpty() || newSigs != curSigs) {
-                return "Подпись APK обновления не совпадает с установленным приложением"
-            }
-        }
-        return null
-    }
-
-    fun startInAppUpdate(apkUrl: String, version: String) {
-        if (isDownloadingUpdate) return
-
-        // Проверяем разрешение на установку пакетов ДО скачивания APK
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            if (!context.packageManager.canRequestPackageInstalls()) {
-                val permIntent = android.content.Intent(
-                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    android.net.Uri.parse("package:${context.packageName}")
-                ).apply {
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(permIntent)
-                downloadStatusText = "Разрешите установку из источника и повторите"
-                return
-            }
-        }
-
-        isDownloadingUpdate = true
-        downloadProgress = 0f
-        downloadStatusText = "Подключение к GitHub..."
-
-        coroutineScope.launch {
-            try {
-                val apkFile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val updateDir = java.io.File(context.cacheDir, "updates")
-                    if (!updateDir.exists()) updateDir.mkdirs()
-                    val targetFile = java.io.File(updateDir, "Sentinel-Music-v$version.apk")
-                    if (targetFile.exists()) targetFile.delete()
-
-                    var activeConn: java.net.HttpURLConnection? = null
-                    try {
-                        var url = java.net.URL(apkUrl)
-                        var currentConn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 15000
-                            readTimeout = 20000
-                            instanceFollowRedirects = true
-                        }
-                        activeConn = currentConn
-
-                        var responseCode = currentConn.responseCode
-                        var redirectCount = 0
-                        while ((responseCode in 301..308) && redirectCount < 5) {
-                            val newUrl = currentConn.getHeaderField("Location") ?: break
-                            currentConn.disconnect()
-                            url = java.net.URL(newUrl)
-                            currentConn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                                connectTimeout = 15000
-                                readTimeout = 20000
-                            }
-                            activeConn = currentConn
-                            responseCode = currentConn.responseCode
-                            redirectCount++
-                        }
-
-                        if (responseCode !in 200..299) {
-                            throw java.io.IOException("HTTP $responseCode")
-                        }
-
-                        val totalLength = currentConn.contentLengthLong
-                        currentConn.inputStream.use { input ->
-                            targetFile.outputStream().use { output ->
-                                val buffer = ByteArray(32768)
-                                var bytesRead: Int
-                                var totalBytesRead = 0L
-                                while (input.read(buffer).also { bytesRead = it } != -1) {
-                                    output.write(buffer, 0, bytesRead)
-                                    totalBytesRead += bytesRead
-                                    if (totalLength > 0) {
-                                        val prog = totalBytesRead.toFloat() / totalLength.toFloat()
-                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            downloadProgress = prog
-                                            val mbRead = totalBytesRead / (1024f * 1024f)
-                                            val mbTotal = totalLength / (1024f * 1024f)
-                                            downloadStatusText = String.format(Locale.US, "Загрузка: %.1f МБ / %.1f МБ (%.0f%%)", mbRead, mbTotal, prog * 100f)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } finally {
-                        activeConn?.disconnect()
-                    }
-                    targetFile
-                }
-
-                val verifyError = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    verifyDownloadedApk(apkFile, updateExpectedSha256)
-                }
-                if (verifyError != null) {
-                    apkFile.delete()
-                    downloadStatusText = verifyError
-                    return@launch
-                }
-
-                downloadStatusText = "Запуск установщика..."
-                kotlinx.coroutines.delay(200)
-
-                val apkUri = androidx.core.content.FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    apkFile
-                )
-
-                val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                    setDataAndType(apkUri, "application/vnd.android.package-archive")
-                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(installIntent)
-                downloadStatusText = "Установщик запущен"
-            } catch (e: Exception) {
-                downloadStatusText = "Ошибка загрузки: ${e.message}"
-            } finally {
-                isDownloadingUpdate = false
-            }
-        }
-    }
-
-    fun checkForAppUpdates() {
-        if (isCheckingAppUpdate) return
-        isCheckingAppUpdate = true
-        updateCheckMessage = "Проверка обновлений на GitHub..."
-        coroutineScope.launch {
-            var conn: java.net.HttpURLConnection? = null
-            try {
-                val url = java.net.URL("https://api.github.com/repos/blackalex1/sentinel-music-android/releases/latest")
-                val (code, body) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val c = (url.openConnection() as java.net.HttpURLConnection).apply {
-                        setRequestProperty("Accept", "application/vnd.github.v3+json")
-                        connectTimeout = 8000
-                        readTimeout = 8000
-                    }
-                    conn = c
-                    val status = c.responseCode
-                    val text = if (status == 200) {
-                        c.inputStream.bufferedReader().use { it.readText() }
-                    } else ""
-                    status to text
-                }
-                if (code == 200) {
-                    val json = org.json.JSONObject(body)
-                    val tagName = json.optString("tag_name", "").removePrefix("v").trim()
-                    val htmlUrl = json.optString("html_url", "https://github.com/blackalex1/sentinel-music-android/releases")
-
-                    var apkUrl: String? = null
-                    var expectedDigest: String? = null
-                    val assets = json.optJSONArray("assets")
-                    if (assets != null) {
-                        for (i in 0 until assets.length()) {
-                            val asset = assets.getJSONObject(i)
-                            val name = asset.optString("name", "")
-                            if (name.endsWith(".apk", ignoreCase = true)) {
-                                apkUrl = asset.optString("browser_download_url", "")
-                                expectedDigest = asset.optString("digest", "").takeIf { it.isNotBlank() }
-                                break
-                            }
-                        }
-                    }
-
-                    if (isNewerAppVersion(tagName, currentAppVersion)) {
-                        updateAvailableVersion = tagName
-                        updateDownloadUrl = apkUrl ?: htmlUrl
-                        updateExpectedSha256 = expectedDigest
-                        updateCheckMessage = "Доступно обновление: v$tagName!"
-                    } else {
-                        updateAvailableVersion = null
-                        updateDownloadUrl = null
-                        updateExpectedSha256 = null
-                        updateCheckMessage = "У вас установлена актуальная версия (v$currentAppVersion)"
-                    }
-                } else if (code == 404) {
-                    updateAvailableVersion = null
-                    updateCheckMessage = "Релизов пока нет. У вас актуальная версия."
-                } else {
-                    updateCheckMessage = "Не удалось проверить обновления"
-                }
-            } catch (e: Exception) {
-                updateCheckMessage = "Не удалось связаться с GitHub"
-            } finally {
-                conn?.disconnect()
-                isCheckingAppUpdate = false
-            }
-        }
-    }
+    val appUpdate = state.appUpdate
 
     LaunchedEffect(Unit) {
         viewModel.refreshStorageStats()
-        checkForAppUpdates()
+        viewModel.checkForAppUpdates(force = false)
     }
+
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+    val selectedThemeId by sessionManager.uiThemeFlow.collectAsState()
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0E0C12))
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -334,6 +93,26 @@ fun SettingsScreen(
                 serverUrl = sessionManager.serverUrl,
                 isAdmin = state.isCurrentUserAdmin || sessionManager.isAdmin,
                 onLogoutClick = { showLogoutDialog = true }
+            )
+        }
+
+        // ====================================================================
+        // 1.5. ОФОРМЛЕНИЕ И ТЕМА (ОБСИДИАНОВОЕ СТЕКЛО + 4 ТЕМЫ ВЕБ-ПАНЕЛИ)
+        // ====================================================================
+        item {
+            Text(
+                text = "Оформление интерфейса",
+                color = colors.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+            )
+        }
+
+        item {
+            ThemeSelectorCard(
+                selectedThemeId = selectedThemeId,
+                onSelectTheme = { theme -> sessionManager.uiThemeId = theme.id }
             )
         }
 
@@ -355,7 +134,7 @@ fun SettingsScreen(
         item {
             Text(
                 text = "Кеширование и сеть",
-                color = Color.White,
+                color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -365,7 +144,8 @@ fun SettingsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1B1724),
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, colors.borderColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -378,7 +158,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.toggleDownloadMode() }
                     )
 
-                    HorizontalDivider(color = Color(0xFF2B2638), modifier = Modifier.padding(vertical = 12.dp))
+                    HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 12.dp))
 
                     // Предзагрузка следующего трека
                     SettingsSwitchRow(
@@ -389,7 +169,7 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setPreloadNextTrack(it) }
                     )
 
-                    HorizontalDivider(color = Color(0xFF2B2638), modifier = Modifier.padding(vertical = 12.dp))
+                    HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 12.dp))
 
                     // Только по Wi-Fi
                     SettingsSwitchRow(
@@ -400,18 +180,18 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setDownloadOnlyOnWifi(it) }
                     )
 
-                    HorizontalDivider(color = Color(0xFF2B2638), modifier = Modifier.padding(vertical = 12.dp))
+                    HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 12.dp))
 
                     // Лимит кеша потока
                     Text(
                         text = "Лимит кеша потокового плеера (LRU)",
-                        color = Color.White,
+                        color = colors.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "Автоматическая очистка старых треков при превышении лимита",
-                        color = Color.Gray,
+                        color = colors.textMuted,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 2.dp, bottom = 10.dp)
                     )
@@ -427,7 +207,11 @@ fun SettingsScreen(
 
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) Color(0xFF8A2BE2) else Color(0xFF262033),
+                                color = if (isSelected) colors.primary else colors.bgWell,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) colors.borderHighlight else colors.borderColor
+                                ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable { viewModel.setStreamCacheSizeMb(sizeMb) }
@@ -436,7 +220,7 @@ fun SettingsScreen(
                                     text = label,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) Color.White else Color.LightGray,
+                                    color = if (isSelected) colors.textOnAccent else colors.textSecondary,
                                     modifier = Modifier.padding(vertical = 8.dp),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
@@ -453,7 +237,7 @@ fun SettingsScreen(
         item {
             Text(
                 text = "Хранилище устройства",
-                color = Color.White,
+                color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -476,7 +260,7 @@ fun SettingsScreen(
         item {
             Text(
                 text = "Звук и воспроизведение",
-                color = Color.White,
+                color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -486,7 +270,8 @@ fun SettingsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1B1724),
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, colors.borderColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -502,7 +287,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.padding(top = 14.dp)) {
                             Text(
                                 text = "Целевой уровень: ${state.loudnessTargetLufs.toInt()} LUFS",
-                                color = Color.White,
+                                color = colors.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -512,9 +297,9 @@ fun SettingsScreen(
                                 valueRange = -23.0f..-11.0f,
                                 steps = 11,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFF8A2BE2),
-                                    activeTrackColor = Color(0xFF8A2BE2),
-                                    inactiveTrackColor = Color(0xFF332B45)
+                                    thumbColor = colors.primarySoft,
+                                    activeTrackColor = colors.primary,
+                                    inactiveTrackColor = colors.bgWell
                                 )
                             )
                         }
@@ -529,7 +314,7 @@ fun SettingsScreen(
         item {
             Text(
                 text = "Sentinel Connect (Управление ПК)",
-                color = Color.White,
+                color = colors.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -539,7 +324,8 @@ fun SettingsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1B1724),
+                color = colors.bgCard,
+                border = BorderStroke(1.dp, colors.borderColor),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -559,7 +345,7 @@ fun SettingsScreen(
             item {
                 Text(
                     text = "Инструменты администратора",
-                    color = Color.White,
+                    color = colors.textPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
@@ -568,7 +354,8 @@ fun SettingsScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF1B1724),
+                    color = colors.bgCard,
+                    border = BorderStroke(1.dp, colors.borderColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -583,19 +370,22 @@ fun SettingsScreen(
                             },
                             enabled = !isUploadingAudio,
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.textOnAccent
+                            ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.UploadFile, contentDescription = null, tint = colors.textOnAccent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = if (isUploadingAudio) "Загрузка..." else "Загрузить аудио на сервер",
-                                color = Color.White,
+                                color = colors.textOnAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         if (uploadStatus != null) {
-                            Text(text = uploadStatus ?: "", fontSize = 12.sp, color = Color.LightGray)
+                            Text(text = uploadStatus ?: "", fontSize = 12.sp, color = colors.textSecondary)
                         }
 
                         OutlinedButton(
@@ -610,11 +400,13 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primarySoft),
+                            border = BorderStroke(1.dp, colors.borderColor)
                         ) {
-                            Icon(Icons.Filled.FindInPage, contentDescription = null, tint = Color(0xFFBB86FC), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.FindInPage, contentDescription = null, tint = colors.primarySoft, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Проверить дубликаты фонотеки", color = Color(0xFFBB86FC))
+                            Text("Проверить дубликаты фонотеки", color = colors.primarySoft)
                         }
                     }
                 }
@@ -627,8 +419,11 @@ fun SettingsScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (updateAvailableVersion != null) Color(0xFF1E293B) else Color(0xFF15131C),
-                border = if (updateAvailableVersion != null) BorderStroke(1.dp, Color(0xFF38BDF8)) else null,
+                color = colors.bgCard,
+                border = BorderStroke(
+                    1.dp,
+                    if (appUpdate.availableVersion != null) colors.accentCyan else colors.borderColor
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -637,54 +432,56 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "Sentinel Music",
-                        color = Color.White,
+                        color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Версия $currentAppVersion • Поддержка FLAC Lossless и Офлайн-кеша",
-                        color = Color.Gray,
+                        color = colors.textMuted,
                         fontSize = 12.sp
                     )
 
                     Spacer(Modifier.height(10.dp))
 
-                    if (updateAvailableVersion != null) {
+                    val availableVersion = appUpdate.availableVersion
+                    if (availableVersion != null) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = Color(0x3310B981),
+                            color = colors.accentGreen.copy(alpha = 0.16f),
                             modifier = Modifier.padding(bottom = 8.dp)
                         ) {
                             Text(
-                                text = "Доступно обновление: v$updateAvailableVersion!",
-                                color = Color(0xFF34D399),
+                                text = "Доступно обновление: v$availableVersion!",
+                                color = colors.accentGreen,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
 
-                        if (isDownloadingUpdate) {
+                        if (appUpdate.isDownloading) {
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 LinearProgressIndicator(
-                                    progress = { downloadProgress },
+                                    progress = { appUpdate.downloadProgress },
                                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                    color = Color(0xFF38BDF8),
-                                    trackColor = Color(0xFF334155)
+                                    color = colors.accentCyan,
+                                    trackColor = colors.bgWell
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = downloadStatusText ?: "Загрузка обновления...",
-                                    color = Color(0xFF94A3B8),
+                                    text = appUpdate.downloadStatusText ?: "Загрузка обновления...",
+                                    color = colors.textMuted,
                                     fontSize = 12.sp
                                 )
                             }
                         } else {
-                            if (downloadStatusText != null) {
+                            val statusText = appUpdate.downloadStatusText
+                            if (!statusText.isNullOrBlank()) {
                                 Text(
-                                    text = downloadStatusText ?: "",
-                                    color = Color(0xFFF87171),
+                                    text = statusText,
+                                    color = colors.accentRose,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(bottom = 6.dp)
                                 )
@@ -693,69 +490,67 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Button(
-                                    onClick = {
-                                        val apkUrl = updateDownloadUrl
-                                        val version = updateAvailableVersion
-                                        if (apkUrl != null && version != null) {
-                                            if (apkUrl.endsWith(".apk", ignoreCase = true)) {
-                                                startInAppUpdate(apkUrl, version)
-                                            } else {
-                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(apkUrl))
-                                                context.startActivity(intent)
-                                            }
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8)),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Установить обновление",
-                                        color = Color.Black,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                val canInstallApk = !appUpdate.downloadUrl.isNullOrBlank() &&
+                                    !appUpdate.expectedSha256.isNullOrBlank()
+                                if (canInstallApk) {
+                                    Button(
+                                        onClick = { viewModel.startInAppUpdate(context) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colors.accentCyan,
+                                            contentColor = colors.textOnAccent
+                                        ),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Download,
+                                            contentDescription = null,
+                                            tint = colors.textOnAccent,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Установить обновление",
+                                            color = colors.textOnAccent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
 
+                                val pageUrl = appUpdate.releasePageUrl ?: AppUpdateHelper.GITHUB_RELEASES_PAGE_URL
                                 TextButton(
                                     onClick = {
-                                        updateDownloadUrl?.let { url ->
-                                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                        if (AppUpdateHelper.isTrustedGithubUrl(pageUrl)) {
+                                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(pageUrl))
                                             context.startActivity(intent)
                                         }
                                     }
                                 ) {
                                     Text(
                                         text = "GitHub",
-                                        color = Color(0xFFA78BFA),
+                                        color = colors.primarySoft,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
                         }
                     } else {
-                        if (updateCheckMessage != null) {
+                        val checkMsg = appUpdate.checkMessage
+                        if (!checkMsg.isNullOrBlank()) {
                             Text(
-                                text = updateCheckMessage ?: "",
-                                color = Color(0xFF94A3B8),
+                                text = checkMsg,
+                                color = colors.textMuted,
                                 fontSize = 12.sp
                             )
                             Spacer(Modifier.height(4.dp))
                         }
 
                         TextButton(
-                            onClick = { checkForAppUpdates() },
-                            enabled = !isCheckingAppUpdate
+                            onClick = { viewModel.checkForAppUpdates(force = true) },
+                            enabled = !appUpdate.isChecking
                         ) {
                             Text(
-                                text = if (isCheckingAppUpdate) "Проверка..." else "Проверить обновления",
-                                color = Color(0xFFA78BFA),
+                                text = if (appUpdate.isChecking) "Проверка..." else "Проверить обновления",
+                                color = colors.primarySoft,
                                 fontSize = 13.sp
                             )
                         }
@@ -774,23 +569,23 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .height(50.dp),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = Color(0xFFFF5252)
+                    contentColor = colors.accentRose
                 ),
-                border = BorderStroke(1.dp, Color(0x66FF5252)),
+                border = BorderStroke(1.dp, colors.accentRose.copy(alpha = 0.4f)),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Logout,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
-                    tint = Color(0xFFFF5252)
+                    tint = colors.accentRose
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = "Выйти из аккаунта",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFF5252)
+                    color = colors.accentRose
                 )
             }
         }
@@ -800,19 +595,22 @@ fun SettingsScreen(
     if (showDuplicatesDialog) {
         AlertDialog(
             onDismissRequest = { showDuplicatesDialog = false },
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Дубликаты фонотеки") },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (isLoadingDuplicates) {
                         Box(modifier = Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color(0xFF8A2BE2))
+                            CircularProgressIndicator(color = colors.primary)
                         }
                     } else if (duplicatesStatus != null) {
-                        Text(duplicatesStatus ?: "", color = Color(0xFFCF6679))
+                        Text(duplicatesStatus ?: "", color = colors.accentRose)
                     } else if (duplicateGroups.isEmpty()) {
-                        Text("Дубликатов треков не обнаружено.", color = Color.LightGray)
+                        Text("Дубликатов треков не обнаружено.", color = colors.textSecondary)
                     } else {
-                        Text("Найдено групп дубликатов: ${duplicateGroups.size}", color = Color.LightGray, fontSize = 13.sp)
+                        Text("Найдено групп дубликатов: ${duplicateGroups.size}", color = colors.textSecondary, fontSize = 13.sp)
                         Spacer(Modifier.height(8.dp))
                         val redundantIds = duplicateGroups.flatMap { grp ->
                             @Suppress("UNCHECKED_CAST")
@@ -821,7 +619,7 @@ fun SettingsScreen(
                         }
                         Text(
                             "Лишних копий (помимо лучшего качества): ${redundantIds.size}",
-                            color = Color(0xFFFFB74D),
+                            color = colors.accentAmber,
                             fontSize = 12.sp
                         )
                     }
@@ -843,14 +641,20 @@ fun SettingsScreen(
                                 android.widget.Toast.makeText(context, msg ?: if (ok) "Удалено" else "Ошибка", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF6679))
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentRose,
+                            contentColor = colors.textOnAccent
+                        )
                     ) {
-                        Text("Удалить лишние", color = Color.Black)
+                        Text("Удалить лишние")
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDuplicatesDialog = false }) {
+                TextButton(
+                    onClick = { showDuplicatesDialog = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textMuted)
+                ) {
                     Text("Закрыть")
                 }
             }
@@ -875,15 +679,17 @@ fun SettingsScreen(
                         showClearOfflineDialog = false
                     }
                 ) {
-                    Text("Удалить все", color = Color(0xFFFF5252))
+                    Text("Удалить все", color = colors.accentRose)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearOfflineDialog = false }) {
-                    Text("Отмена", color = Color.White)
+                    Text("Отмена", color = colors.textMuted)
                 }
             },
-            containerColor = Color(0xFF221C2E)
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary
         )
     }
 
@@ -900,15 +706,17 @@ fun SettingsScreen(
                         showClearStreamDialog = false
                     }
                 ) {
-                    Text("Очистить", color = Color(0xFFBB86FC))
+                    Text("Очистить", color = colors.primarySoft)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearStreamDialog = false }) {
-                    Text("Отмена", color = Color.White)
+                    Text("Отмена", color = colors.textMuted)
                 }
             },
-            containerColor = Color(0xFF221C2E)
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary
         )
     }
 
@@ -925,15 +733,17 @@ fun SettingsScreen(
                         onLogout()
                     }
                 ) {
-                    Text("Выйти", color = Color(0xFFFF5252))
+                    Text("Выйти", color = colors.accentRose)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) {
-                    Text("Отмена", color = Color.White)
+                    Text("Отмена", color = colors.textMuted)
                 }
             },
-            containerColor = Color(0xFF221C2E)
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary
         )
     }
 }
@@ -943,15 +753,125 @@ fun SettingsScreen(
 // ============================================================================
 
 @Composable
+private fun ThemeSelectorCard(
+    selectedThemeId: String,
+    onSelectTheme: (com.sentinel.music.ui.theme.SentinelThemeId) -> Unit
+) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+    val themes = com.sentinel.music.ui.theme.SentinelThemeId.entries
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.borderColor),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            themes.chunked(2).forEach { rowThemes ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowThemes.forEach { theme ->
+                        ThemePresetTile(
+                            theme = theme,
+                            isSelected = selectedThemeId == theme.id,
+                            onClick = { onSelectTheme(theme) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePresetTile(
+    theme: com.sentinel.music.ui.theme.SentinelThemeId,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onClick() },
+        shape = RoundedCornerShape(12.dp),
+        color = if (isSelected) colors.primaryTint else colors.bgWell,
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) colors.borderHighlight else colors.borderSubtle
+        )
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(theme.swatchBg, theme.swatchPrimary, theme.swatchAccent).forEach { swatch ->
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (isSelected) colors.primary else colors.bgSubtle
+                ) {
+                    Text(
+                        text = theme.badge,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) colors.textOnAccent else colors.textMuted,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = theme.displayName,
+                color = if (isSelected) colors.primarySoft else colors.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = theme.description,
+                color = colors.textMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun AccountCard(
     username: String,
     serverUrl: String,
     isAdmin: Boolean,
     onLogoutClick: () -> Unit
 ) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF1B1724),
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -962,12 +882,12 @@ private fun AccountCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF8A2BE2)),
+                    .background(colors.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = username.take(1).uppercase(),
-                    color = Color.White,
+                    color = colors.textOnAccent,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp
                 )
@@ -979,7 +899,7 @@ private fun AccountCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = username,
-                        color = Color.White,
+                        color = colors.textPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -989,11 +909,11 @@ private fun AccountCard(
                         Spacer(Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(4.dp),
-                            color = Color(0x33FFB300)
+                            color = colors.accentAmber.copy(alpha = 0.16f)
                         ) {
                             Text(
                                 text = "ADMIN",
-                                color = Color(0xFFFFB300),
+                                color = colors.accentAmber,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1003,7 +923,7 @@ private fun AccountCard(
                 }
                 Text(
                     text = serverUrl,
-                    color = Color.Gray,
+                    color = colors.textMuted,
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1014,7 +934,7 @@ private fun AccountCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Logout,
                     contentDescription = "Выйти",
-                    tint = Color(0xFFFF5252)
+                    tint = colors.accentRose
                 )
             }
         }
@@ -1028,12 +948,14 @@ private fun FullDownloadCard(
     onStartLikedDownload: () -> Unit,
     onCancelDownload: () -> Unit
 ) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
     val totalTracks = maxOf(state.totalServerTracksCount, state.tracks.size)
     val downloadedCount = state.downloadedTrackIds.size
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF231B33),
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.borderHighlight),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -1042,13 +964,13 @@ private fun FullDownloadCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x338A2BE2)),
+                        .background(colors.primaryTint),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Filled.CloudDownload,
                         contentDescription = null,
-                        tint = Color(0xFFBB86FC),
+                        tint = colors.primarySoft,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -1058,12 +980,12 @@ private fun FullDownloadCard(
                         text = "Полное скачивание в кеш",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = colors.textPrimary
                     )
                     Text(
                         text = "В кеше: $downloadedCount из $totalTracks треков",
                         fontSize = 12.sp,
-                        color = Color.LightGray
+                        color = colors.textSecondary
                     )
                 }
             }
@@ -1079,13 +1001,13 @@ private fun FullDownloadCard(
                     ) {
                         Text(
                             text = "Скачивание: ${state.fullDownloadCurrentIndex} из ${state.fullDownloadTotal}",
-                            color = Color(0xFFBB86FC),
+                            color = colors.primarySoft,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = "${(state.fullDownloadProgress * 100).toInt()}%",
-                            color = Color.White,
+                            color = colors.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1099,15 +1021,15 @@ private fun FullDownloadCard(
                             .fillMaxWidth()
                             .height(8.dp)
                             .clip(RoundedCornerShape(4.dp)),
-                        color = Color(0xFF1DB954),
-                        trackColor = Color(0xFF332747)
+                        color = colors.accentGreen,
+                        trackColor = colors.bgWell
                     )
 
                     if (state.fullDownloadCurrentTrackName.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = state.fullDownloadCurrentTrackName,
-                            color = Color.White,
+                            color = colors.textPrimary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1117,7 +1039,7 @@ private fun FullDownloadCard(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Успешно: ${state.fullDownloadCompletedCount} • Ошибок: ${state.fullDownloadFailedCount}",
-                        color = Color.Gray,
+                        color = colors.textMuted,
                         fontSize = 11.sp
                     )
 
@@ -1127,8 +1049,8 @@ private fun FullDownloadCard(
                         onClick = onCancelDownload,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF5252))
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentRose),
+                        border = BorderStroke(1.dp, colors.accentRose)
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -1138,7 +1060,7 @@ private fun FullDownloadCard(
             } else {
                 Text(
                     text = "Загрузите всю вашу музыкальную библиотеку на телефон, чтобы слушать музыку в самолете, поездках и без доступа к сети.",
-                    color = Color(0xFFD1C8E0),
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
@@ -1149,11 +1071,14 @@ private fun FullDownloadCard(
                     onClick = onStartFullDownload,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8A2BE2))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.textOnAccent
+                    )
                 ) {
-                    Icon(Icons.Filled.DownloadForOffline, contentDescription = null, tint = Color.White)
+                    Icon(Icons.Filled.DownloadForOffline, contentDescription = null, tint = colors.textOnAccent)
                     Spacer(Modifier.width(8.dp))
-                    Text("Скачать все треки медиатеки", fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Скачать все треки медиатеки", fontWeight = FontWeight.Bold, color = colors.textOnAccent)
                 }
 
                 Spacer(Modifier.height(8.dp))
@@ -1162,10 +1087,10 @@ private fun FullDownloadCard(
                     onClick = onStartLikedDownload,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFBB86FC)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x668A2BE2))
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.primarySoft),
+                    border = BorderStroke(1.dp, colors.borderHighlight)
                 ) {
-                    Icon(Icons.Filled.Favorite, contentDescription = null, tint = Color(0xFFFF3366), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Favorite, contentDescription = null, tint = colors.accentLike, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Скачать только 'Любимые'")
                 }
@@ -1182,11 +1107,13 @@ private fun StorageStatsCard(
     onClearOffline: () -> Unit,
     onClearStream: () -> Unit
 ) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
     val totalBytes = offlineBytes + streamCacheBytes
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF1B1724),
+        color = colors.bgCard,
+        border = BorderStroke(1.dp, colors.borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -1195,10 +1122,10 @@ private fun StorageStatsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Всего занято кешем:", color = Color.LightGray, fontSize = 14.sp)
+                Text("Всего занято кешем:", color = colors.textSecondary, fontSize = 14.sp)
                 Text(
                     text = formatBytes(totalBytes),
-                    color = Color.White,
+                    color = colors.textPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -1211,16 +1138,16 @@ private fun StorageStatsCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Офлайн-треки ($downloadedCount)", color = Color.Gray, fontSize = 12.sp)
-                    Text(formatBytes(offlineBytes), color = Color(0xFF1DB954), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Офлайн-треки ($downloadedCount)", color = colors.textMuted, fontSize = 12.sp)
+                    Text(formatBytes(offlineBytes), color = colors.accentGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Кеш потока", color = Color.Gray, fontSize = 12.sp)
-                    Text(formatBytes(streamCacheBytes), color = Color(0xFFBB86FC), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Кеш потока", color = colors.textMuted, fontSize = 12.sp)
+                    Text(formatBytes(streamCacheBytes), color = colors.primarySoft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            HorizontalDivider(color = Color(0xFF2B2638), modifier = Modifier.padding(vertical = 12.dp))
+            HorizontalDivider(color = colors.borderSubtle, modifier = Modifier.padding(vertical = 12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1230,8 +1157,8 @@ private fun StorageStatsCard(
                     onClick = onClearStream,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3B344B))
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textSecondary),
+                    border = BorderStroke(1.dp, colors.borderColor)
                 ) {
                     Text("Сброс потока", fontSize = 12.sp)
                 }
@@ -1240,8 +1167,8 @@ private fun StorageStatsCard(
                     onClick = onClearOffline,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF5252)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x66FF5252))
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.accentRose),
+                    border = BorderStroke(1.dp, colors.accentRose.copy(alpha = 0.4f))
                 ) {
                     Text("Удалить треки", fontSize = 12.sp)
                 }
@@ -1258,6 +1185,8 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1267,7 +1196,7 @@ private fun SettingsSwitchRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (checked) Color(0xFF1DB954) else Color.Gray,
+            tint = if (checked) colors.accentGreen else colors.textMuted,
             modifier = Modifier.size(22.dp)
         )
         Spacer(Modifier.width(14.dp))
@@ -1276,12 +1205,12 @@ private fun SettingsSwitchRow(
                 text = title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = colors.textPrimary
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = Color.Gray,
+                color = colors.textMuted,
                 lineHeight = 16.sp
             )
         }
@@ -1290,27 +1219,13 @@ private fun SettingsSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF1DB954),
-                uncheckedThumbColor = Color.Gray,
-                uncheckedTrackColor = Color(0xFF282236)
+                checkedThumbColor = colors.textOnAccent,
+                checkedTrackColor = colors.accentGreen,
+                uncheckedThumbColor = colors.textMuted,
+                uncheckedTrackColor = colors.bgWell
             )
         )
     }
-}
-
-private fun isNewerAppVersion(latest: String, current: String): Boolean {
-    if (latest.isBlank() || current.isBlank()) return false
-    val lParts = latest.split(".").mapNotNull { it.toIntOrNull() }
-    val cParts = current.split(".").mapNotNull { it.toIntOrNull() }
-    val maxLen = maxOf(lParts.size, cParts.size)
-    for (i in 0 until maxLen) {
-        val l = lParts.getOrElse(i) { 0 }
-        val c = cParts.getOrElse(i) { 0 }
-        if (l > c) return true
-        if (l < c) return false
-    }
-    return false
 }
 
 private fun formatBytes(bytes: Long): String {

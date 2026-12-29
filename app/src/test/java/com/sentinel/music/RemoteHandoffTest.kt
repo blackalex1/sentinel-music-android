@@ -1,7 +1,13 @@
 package com.sentinel.music
 
+import com.sentinel.music.data.model.PartyInfoDto
 import com.sentinel.music.data.model.RemoteDeviceDto
+import com.sentinel.music.data.model.RemoteLimiterDto
+import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.data.model.safeBoolean
+import com.sentinel.music.data.model.safeInt
+import com.sentinel.music.data.model.safeLong
 import com.sentinel.music.data.remote.RemoteController
 import com.sentinel.music.data.repository.LyricsRepository
 import com.sentinel.music.data.repository.OfflineManager
@@ -246,5 +252,80 @@ class RemoteHandoffTest {
 
         val upcomingFromHead = RemoteModule.extractUpcomingQueue(t1, listOf(t1, t2, t3))
         assertEquals(listOf(2, 3), upcomingFromHead.map { it.id })
+    }
+
+    @Test
+    fun `SentinelGson parses string and object limiter and fills defaults for RemoteDeviceDto with nulls`() {
+        val limStr = SentinelGson.gson.fromJson(""""night"""", RemoteLimiterDto::class.java)
+        assertEquals("night", limStr.mode)
+        assertTrue(limStr.isLoudness)
+
+        val limObj = SentinelGson.gson.fromJson("""{"mode":"BALANCED","is_loudness":false}""", RemoteLimiterDto::class.java)
+        assertEquals("balanced", limObj.mode)
+        assertFalse(limObj.isLoudness)
+
+        val devJson = """
+            {
+                "id": "pc_1",
+                "name": "Main PC",
+                "volume": 3.5,
+                "repeat_mode": null,
+                "is_shuffle": null,
+                "queue": null,
+                "limiter": "balanced"
+            }
+        """.trimIndent()
+        val dev = SentinelGson.gson.fromJson(devJson, RemoteDeviceDto::class.java)
+        assertEquals("pc_1", dev.id)
+        assertEquals(1.0f, dev.volume, 0.001f)
+        assertEquals("off", dev.safeRepeatMode)
+        assertFalse(dev.safeIsShuffle)
+        assertTrue(dev.safeQueue.isEmpty())
+        assertEquals("balanced", dev.limiter?.mode)
+    }
+
+    @Test
+    fun `RemoteController protects optimistic selection during grace window and clears party on party_closed`() = runTest(testDispatcher) {
+        val env = createEnv()
+        var nowMs = 10_000L
+        env.remoteController.timeProvider = { nowMs }
+
+        var lastCmd: String? = null
+        var safePosNull: Long? = 999L
+        var safeAutoNull: Boolean? = true
+        env.remoteController.onCommandReceived = { cmd, payload ->
+            lastCmd = cmd
+            safePosNull = payload?.safeLong("position_ms")
+            safeAutoNull = payload?.safeBoolean("auto_play")
+            assertNull(payload?.safeInt("track_id"))
+        }
+
+        env.remoteController.handleIncomingMessage(
+            """{"type":"command","command":"SEEK","payload":{"position_ms":null,"auto_play":null,"track_id":null}}"""
+        )
+        advanceUntilIdle()
+        assertEquals("SEEK", lastCmd)
+        assertNull(safePosNull)
+        assertNull(safeAutoNull)
+
+        // Party sync & party_closed
+        env.remoteController.handleIncomingMessage(
+            """{"type":"party_sync","party":{"party_id":"p1","name":"Friday","host_device_id":"pc_1","is_playing":true}}"""
+        )
+        assertEquals("p1", env.remoteController.partyInfo.value?.partyId)
+        env.remoteController.handleIncomingMessage("""{"type":"party_closed"}""")
+        assertNull(env.remoteController.partyInfo.value)
+
+        // Optimistic device selection stays protected within 2500ms grace window
+        val targetPc = RemoteDeviceDto(id = "pc_1", name = "PC", type = "desktop")
+        env.remoteController.selectDevice(targetPc)
+        nowMs = 11_000L
+        env.remoteController.handleIncomingMessage("""{"type":"devices_update","devices":[]}""")
+        assertEquals("pc_1", env.remoteController.selectedDevice.value?.id)
+
+        // After grace window expires, genuine disappear clears selection
+        nowMs = 14_000L
+        env.remoteController.handleIncomingMessage("""{"type":"devices_update","devices":[]}""")
+        assertNull(env.remoteController.selectedDevice.value)
     }
 }

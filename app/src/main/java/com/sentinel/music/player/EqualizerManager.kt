@@ -170,7 +170,7 @@ class EqualizerManager internal constructor(
             runCatching {
                 val cfg = DynamicsProcessing.Config.Builder(
                     DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                    1,
+                    2,
                     false, 0,
                     false, 0,
                     false, 0,
@@ -189,6 +189,7 @@ class EqualizerManager internal constructor(
         Log.d(TAG, "AudioFX attached to session $audioSessionId")
     }
 
+    @Synchronized
     fun setEnabled(enabled: Boolean) {
         if (!isRemoteOverrideActive) {
             prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
@@ -204,6 +205,7 @@ class EqualizerManager internal constructor(
         runCatching { virtualizer?.enabled = enabled && _state.value.virtualizerStrength > 0 }
     }
 
+    @Synchronized
     fun setBandLevel(bandIndex: Int, levelDb: Float) {
         val currentBands = _state.value.bands.toMutableList()
         val listIdx = currentBands.indexOfFirst { it.index == bandIndex }
@@ -239,6 +241,7 @@ class EqualizerManager internal constructor(
         }
     }
 
+    @Synchronized
     fun setPreset(presetName: String) {
         val presetValues = PRESET_VALUES[presetName] ?: return
         val currentBands = _state.value.bands.toMutableList()
@@ -268,12 +271,14 @@ class EqualizerManager internal constructor(
         applyBandsToHardware(currentBands)
     }
 
+    @Synchronized
     fun resetToFlat() {
         setPreset("Обычный (Flat)")
         setBassBoost(0)
         setVirtualizer(0)
     }
 
+    @Synchronized
     fun setBassBoost(strengthPercent: Int) {
         val clamped = strengthPercent.coerceIn(0, 100)
         val strength = (clamped * 10).coerceIn(0, 1000)
@@ -300,6 +305,7 @@ class EqualizerManager internal constructor(
         }
     }
 
+    @Synchronized
     fun setVirtualizer(strengthPercent: Int) {
         val clamped = strengthPercent.coerceIn(0, 100)
         val strength = (clamped * 10).coerceIn(0, 1000)
@@ -326,8 +332,10 @@ class EqualizerManager internal constructor(
         }
     }
 
+    @Synchronized
     fun setLimiterMode(mode: String) {
-        val normalized = mode.lowercase().takeIf { it in listOf("off", "soft", "hard") } ?: "soft"
+        val normalized = mode.lowercase()
+            .takeIf { it in listOf("off", "soft", "balanced", "hard", "night") } ?: "soft"
         if (!isRemoteOverrideActive) {
             prefs.edit().putString(KEY_LIMITER_MODE, normalized).apply()
         }
@@ -345,6 +353,7 @@ class EqualizerManager internal constructor(
      * Применяет настройки эквалайзера удаленного устройства только в памяти/UI,
      * не перезаписывая сохранённые локальные настройки телефона в SharedPreferences.
      */
+    @Synchronized
     fun applyRemoteEqualizer(remoteEq: RemoteEqualizerDto) {
         isRemoteOverrideActive = true
         val baseBands = _state.value.bands.ifEmpty { defaultBands }.toMutableList()
@@ -372,6 +381,7 @@ class EqualizerManager internal constructor(
     /**
      * Сбрасывает временное remote-переопределение и восстанавливает локальные настройки эквалайзера телефона.
      */
+    @Synchronized
     fun clearRemoteEqualizer() {
         if (!isRemoteOverrideActive) return
         isRemoteOverrideActive = false
@@ -459,9 +469,19 @@ class EqualizerManager internal constructor(
                     dp.setLimiterAllChannelsTo(offLimiter)
                     dp.enabled = false
                 }
+                "balanced" -> {
+                    val balancedLimiter = DynamicsProcessing.Limiter(true, true, 0, 3f, 60f, 6f, -1.5f, 0.5f)
+                    dp.setLimiterAllChannelsTo(balancedLimiter)
+                    dp.enabled = true
+                }
                 "hard" -> {
                     val hardLimiter = DynamicsProcessing.Limiter(true, true, 0, 1f, 40f, 10f, -0.5f, 0f)
                     dp.setLimiterAllChannelsTo(hardLimiter)
+                    dp.enabled = true
+                }
+                "night" -> {
+                    val nightLimiter = DynamicsProcessing.Limiter(true, true, 0, 2f, 120f, 8f, -8.0f, 2.0f)
+                    dp.setLimiterAllChannelsTo(nightLimiter)
                     dp.enabled = true
                 }
                 else -> {
@@ -475,6 +495,7 @@ class EqualizerManager internal constructor(
         }
     }
 
+    @Synchronized
     fun release() {
         releaseEffects()
         currentAudioSessionId = 0

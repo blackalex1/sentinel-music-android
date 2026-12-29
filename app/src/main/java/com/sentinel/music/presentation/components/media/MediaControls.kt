@@ -21,6 +21,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.sentinel.music.presentation.main.PlaybackRepeatMode
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun MediaControls(
@@ -34,6 +35,7 @@ fun MediaControls(
     onToggleShuffle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
 
     Row(
@@ -58,7 +60,7 @@ fun MediaControls(
                 Icon(
                     imageVector = Icons.Filled.Shuffle,
                     contentDescription = if (isShuffleEnabled) "Перемешивание включено" else "Перемешивание выключено",
-                    tint = if (isShuffleEnabled) Color(0xFFD8B4FE) else Color(0xFF71717A),
+                    tint = if (isShuffleEnabled) c.primarySoft else c.textDim,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -66,7 +68,7 @@ fun MediaControls(
                 modifier = Modifier
                     .size(4.dp)
                     .clip(CircleShape)
-                    .background(if (isShuffleEnabled) Color(0xFFD8B4FE) else Color.Transparent)
+                    .background(if (isShuffleEnabled) c.primarySoft else Color.Transparent)
             )
         }
 
@@ -75,7 +77,7 @@ fun MediaControls(
             Icon(
                 imageVector = Icons.Filled.SkipPrevious,
                 contentDescription = "Предыдущий трек",
-                tint = Color.White,
+                tint = c.textPrimary,
                 modifier = Modifier.size(34.dp)
             )
         }
@@ -85,8 +87,8 @@ fun MediaControls(
             onClick = onPlayPause,
             modifier = Modifier.size(64.dp),
             colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = Color(0xFF8A2BE2),
-                contentColor = Color.White
+                containerColor = c.primary,
+                contentColor = c.textOnAccent
             )
         ) {
             Icon(
@@ -101,7 +103,7 @@ fun MediaControls(
             Icon(
                 imageVector = Icons.Filled.SkipNext,
                 contentDescription = "Следующий трек",
-                tint = Color.White,
+                tint = c.textPrimary,
                 modifier = Modifier.size(34.dp)
             )
         }
@@ -121,7 +123,7 @@ fun MediaControls(
                 Icon(
                     imageVector = if (repeatMode == PlaybackRepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                     contentDescription = repeatMode.title,
-                    tint = if (repeatMode != PlaybackRepeatMode.OFF) Color(0xFFD8B4FE) else Color(0xFF71717A),
+                    tint = if (repeatMode != PlaybackRepeatMode.OFF) c.primarySoft else c.textDim,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -129,7 +131,7 @@ fun MediaControls(
                 modifier = Modifier
                     .size(4.dp)
                     .clip(CircleShape)
-                    .background(if (repeatMode != PlaybackRepeatMode.OFF) Color(0xFFD8B4FE) else Color.Transparent)
+                    .background(if (repeatMode != PlaybackRepeatMode.OFF) c.primarySoft else Color.Transparent)
             )
         }
     }

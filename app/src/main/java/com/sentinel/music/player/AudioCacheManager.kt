@@ -36,33 +36,62 @@ import kotlin.math.min
 
 @OptIn(UnstableApi::class)
 private class DynamicSizeCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
+    private val leastRecentlyUsed = java.util.TreeSet<CacheSpan> { lhs, rhs ->
+        val d = lhs.lastTouchTimestamp - rhs.lastTouchTimestamp
+        if (d == 0L) lhs.compareTo(rhs) else if (d < 0L) -1 else 1
+    }
+    private var currentSize: Long = 0L
     @Volatile
-    private var delegate: LeastRecentlyUsedCacheEvictor = LeastRecentlyUsedCacheEvictor(initialMaxBytes)
+    private var maxBytes: Long = initialMaxBytes.coerceAtLeast(0L)
 
+    @Synchronized
     fun updateMaxBytes(newMaxBytes: Long) {
-        delegate = LeastRecentlyUsedCacheEvictor(newMaxBytes)
+        maxBytes = newMaxBytes.coerceAtLeast(0L)
     }
 
-    override fun requiresCacheSpanTouches(): Boolean = delegate.requiresCacheSpanTouches()
+    override fun requiresCacheSpanTouches(): Boolean = true
 
+    @Synchronized
     override fun onCacheInitialized() {
-        delegate.onCacheInitialized()
+        // Нет дополнительной инициализации
     }
 
+    @Synchronized
     override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
-        delegate.onStartFile(cache, key, position, length)
+        if (length != C.LENGTH_UNSET.toLong()) {
+            evictCache(cache, length)
+        }
     }
 
+    @Synchronized
     override fun onSpanAdded(cache: Cache, span: CacheSpan) {
-        delegate.onSpanAdded(cache, span)
+        if (leastRecentlyUsed.add(span)) {
+            currentSize += span.length
+        }
+        evictCache(cache, 0L)
     }
 
+    @Synchronized
     override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
-        delegate.onSpanRemoved(cache, span)
+        if (leastRecentlyUsed.remove(span)) {
+            currentSize = (currentSize - span.length).coerceAtLeast(0L)
+        }
     }
 
+    @Synchronized
     override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) {
-        delegate.onSpanTouched(cache, oldSpan, newSpan)
+        onSpanRemoved(cache, oldSpan)
+        onSpanAdded(cache, newSpan)
+    }
+
+    private fun evictCache(cache: Cache, requiredSpace: Long) {
+        val limit = maxBytes
+        while ((currentSize + requiredSpace > limit || (limit <= 0L && currentSize > 0L)) &&
+            leastRecentlyUsed.isNotEmpty()
+        ) {
+            val oldest = leastRecentlyUsed.first()
+            cache.removeSpan(oldest)
+        }
     }
 }
 
@@ -113,7 +142,8 @@ private class OkHttpMediaDataSource(
 
         this.response = callResponse
         val code = callResponse.code
-        if (!callResponse.isSuccessful) {
+        val requiresPartialRange = dataSpec.position > 0L
+        if (!callResponse.isSuccessful || (requiresPartialRange && code != 206)) {
             val headers = callResponse.headers.toMultimap()
             closeConnectionQuietly()
             throw HttpDataSource.InvalidResponseCodeException(
@@ -124,6 +154,23 @@ private class OkHttpMediaDataSource(
                 dataSpec,
                 ByteArray(0)
             )
+        }
+
+        if (requiresPartialRange) {
+            val contentRange = callResponse.header("Content-Range")
+            val rangeStart = contentRange
+                ?.removePrefix("bytes")
+                ?.trim()
+                ?.substringBefore('-')
+                ?.toLongOrNull()
+            if (rangeStart != dataSpec.position) {
+                closeConnectionQuietly()
+                throw HttpDataSource.HttpDataSourceException.createForIOException(
+                    IOException("Invalid Content-Range header: $contentRange for position ${dataSpec.position}"),
+                    dataSpec,
+                    HttpDataSource.HttpDataSourceException.TYPE_OPEN
+                )
+            }
         }
 
         val body = callResponse.body
@@ -195,6 +242,17 @@ object AudioCacheManager {
 
     @Volatile
     private var dynamicEvictor: DynamicSizeCacheEvictor? = null
+
+    @Volatile
+    private var cachedSessionManager: SessionManager? = null
+
+    private fun getSessionManager(context: Context): SessionManager {
+        return cachedSessionManager ?: synchronized(this) {
+            cachedSessionManager ?: SessionManager(context.applicationContext).also {
+                cachedSessionManager = it
+            }
+        }
+    }
 
     /**
      * Формирует детерминированный ключ кеша без query-параметра token,
@@ -284,7 +342,7 @@ object AudioCacheManager {
         val defaultDataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpFactory)
 
         val resolvingFactory = ResolvingDataSource.Factory(defaultDataSourceFactory) { dataSpec ->
-            val sm = SessionManager(context)
+            val sm = getSessionManager(context)
             val token = sm.token
             val serverUri = runCatching { Uri.parse(sm.serverUrl) }.getOrNull()
             val scheme = dataSpec.uri.scheme?.lowercase()
@@ -306,9 +364,28 @@ object AudioCacheManager {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
+    @Volatile
+    private var cachedDataSourceFactory: CacheDataSource.Factory? = null
+
+    private fun getOrCreateCacheDataSourceFactory(context: Context): CacheDataSource.Factory {
+        return cachedDataSourceFactory ?: synchronized(this) {
+            cachedDataSourceFactory ?: createCacheDataSourceFactory(context.applicationContext).also {
+                cachedDataSourceFactory = it
+            }
+        }
+    }
+
+    fun warmCache(context: Context) {
+        getCache(context.applicationContext)
+    }
+
     fun createMediaSourceFactory(context: Context): MediaSource.Factory {
-        return DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(createCacheDataSourceFactory(context))
+        val appCtx = context.applicationContext
+        val lazyDataSourceFactory = DataSource.Factory {
+            getOrCreateCacheDataSourceFactory(appCtx).createDataSource()
+        }
+        return DefaultMediaSourceFactory(appCtx)
+            .setDataSourceFactory(lazyDataSourceFactory)
     }
 
     /**
@@ -329,7 +406,7 @@ object AudioCacheManager {
         val cache = getCache(context)
         if (cache.getCachedBytes(key, 0L, maxBytes) >= maxBytes) return
 
-        val dataSource = createCacheDataSourceFactory(context).createDataSource()
+        val dataSource = getOrCreateCacheDataSourceFactory(context.applicationContext).createDataSource()
         try {
             val dataSpec = DataSpec.Builder()
                 .setUri(uri)

@@ -95,7 +95,7 @@ class StreamModule(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("StreamModule", "Ошибка загрузки трека волны: ${e.message}")
                 uiStateFlow.update { cur ->
                     cur.copy(
                         isStreamActive = cur.currentTrack != null && cur.isStreamActive,

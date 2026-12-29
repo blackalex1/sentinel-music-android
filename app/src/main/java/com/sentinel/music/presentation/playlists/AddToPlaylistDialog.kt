@@ -12,10 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 import com.sentinel.music.data.api.AddTrackToPlaylistRequest
 import com.sentinel.music.data.api.MusicApiService
 import com.sentinel.music.data.api.PlaylistDto
@@ -34,9 +34,16 @@ fun AddToPlaylistDialog(
     val coroutineScope = rememberCoroutineScope()
     var playlists by remember { mutableStateOf<List<PlaylistDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var isAdding by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val isTrackEligible = track.id > 0 && !track.isPreview
+
     LaunchedEffect(Unit) {
+        if (!isTrackEligible) {
+            isLoading = false
+            return@LaunchedEffect
+        }
         errorMessage = null
         try {
             val list = withContext(Dispatchers.IO) { api.getPlaylists() }
@@ -49,6 +56,8 @@ fun AddToPlaylistDialog(
     }
 
     fun add(playlist: PlaylistDto) {
+        if (!isTrackEligible || isAdding) return
+        isAdding = true
         errorMessage = null
         coroutineScope.launch {
             try {
@@ -57,13 +66,19 @@ fun AddToPlaylistDialog(
                 }
                 onSuccess()
             } catch (e: Exception) {
+                isAdding = false
                 errorMessage = e.localizedMessage ?: "Не удалось добавить трек в плейлист"
             }
         }
     }
 
+    val colors = SentinelTheme.colors
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = colors.bgModal,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
         title = {
             Text("Добавить в плейлист", fontWeight = FontWeight.Bold)
         },
@@ -72,51 +87,57 @@ fun AddToPlaylistDialog(
                 if (errorMessage != null) {
                     Text(
                         text = errorMessage!!,
-                        color = Color(0xFFCF6679),
+                        color = colors.accentRose,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
                 }
                 when {
+                    !isTrackEligible -> {
+                        Text(
+                            text = "Трек еще не добавлен в медиатеку сервера. Сначала скачайте его.",
+                            color = colors.textMuted
+                        )
+                    }
                     isLoading -> {
                         Box(
                             modifier = Modifier.fillMaxWidth().height(100.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            CircularProgressIndicator(color = Color(0xFF8A2BE2))
+                            CircularProgressIndicator(color = colors.primary)
                         }
                     }
                     playlists.isEmpty() -> {
                         Text(
                             text = "У вас пока нет плейлистов. Создайте плейлист на вкладке «Плейлисты».",
-                            color = Color.Gray
+                            color = colors.textMuted
                         )
                     }
                     else -> {
                         LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-                            items(playlists) { pl ->
+                            items(playlists, key = { it.id }) { pl ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { add(pl) }
+                                        .clickable(enabled = !isAdding) { add(pl) }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = null,
-                                        tint = Color(0xFFBB86FC)
+                                        tint = colors.primarySoft
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         pl.safeTitle,
-                                        color = Color.White,
+                                        color = colors.textPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
-                                HorizontalDivider(color = Color(0xFF222222))
+                                HorizontalDivider(color = colors.borderSubtle)
                             }
                         }
                     }

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.presentation.stream.models.STREAM_DISCOVERY_OPTIONS
 import com.sentinel.music.presentation.stream.models.STREAM_MOODS
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlin.math.abs
 
 @Composable
@@ -27,10 +28,11 @@ fun StreamSettingsCard(
     onDiscoveryRatioSelected: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     Surface(
-        color = Color(0xFF131722),
+        color = c.bgCard,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Color(0xFF22293A)),
+        border = BorderStroke(1.dp, c.borderColor),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -42,7 +44,7 @@ fun StreamSettingsCard(
                 text = "НАСТРОЕНИЕ",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF8892B0),
+                color = c.textMuted,
                 letterSpacing = 1.3.sp,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -61,11 +63,11 @@ fun StreamSettingsCard(
                     Surface(
                         onClick = { onMoodSelected(mood.id) },
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isSelected) Color.Transparent else Color(0xFF1B2030),
+                        color = if (isSelected) Color.Transparent else c.bgWell,
                         border = if (isSelected) {
-                            BorderStroke(1.dp, Color(0xFF9D4EDD))
+                            BorderStroke(1.dp, c.borderHighlight)
                         } else {
-                            BorderStroke(1.dp, Color(0xFF2E384D))
+                            BorderStroke(1.dp, c.borderSubtle)
                         },
                         modifier = Modifier.then(
                             if (isSelected) {
@@ -83,7 +85,7 @@ fun StreamSettingsCard(
                             Icon(
                                 imageVector = mood.icon,
                                 contentDescription = null,
-                                tint = if (isSelected) Color.White else Color(0xFFCBD5E1),
+                                tint = if (isSelected) c.textOnAccent else c.textSecondary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(Modifier.width(5.dp))
@@ -91,7 +93,7 @@ fun StreamSettingsCard(
                                 text = mood.title,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else Color(0xFFCBD5E1)
+                                color = if (isSelected) c.textOnAccent else c.textSecondary
                             )
                         }
                     }
@@ -105,7 +107,7 @@ fun StreamSettingsCard(
                 text = "НОВАЯ МУЗЫКА",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF8892B0),
+                color = c.textMuted,
                 letterSpacing = 1.3.sp,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
@@ -124,11 +126,11 @@ fun StreamSettingsCard(
                     Surface(
                         onClick = { onDiscoveryRatioSelected(disc.ratio) },
                         shape = RoundedCornerShape(18.dp),
-                        color = if (isSelected) Color(0xFF0A2E3D) else Color(0xFF1B2030),
+                        color = if (isSelected) c.accentCyan.copy(alpha = 0.14f) else c.bgWell,
                         border = if (isSelected) {
-                            BorderStroke(1.5.dp, Color(0xFF00B4D8))
+                            BorderStroke(1.5.dp, c.accentCyan)
                         } else {
-                            BorderStroke(1.dp, Color(0xFF2E384D))
+                            BorderStroke(1.dp, c.borderSubtle)
                         }
                     ) {
                         Row(
@@ -139,18 +141,18 @@ fun StreamSettingsCard(
                                 text = disc.title,
                                 fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isSelected) Color(0xFF38BDF8) else Color(0xFF94A3B8)
+                                color = if (isSelected) c.accentCyan else c.textSecondary
                             )
                             Spacer(Modifier.width(5.dp))
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) Color(0xFF0284C7) else Color(0x33475569)
+                                color = if (isSelected) c.accentCyan else c.bgSubtle
                             ) {
                                 Text(
                                     text = disc.badge,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) Color.White else Color(0xFF64748B),
+                                    color = if (isSelected) c.textOnAccent else c.textMuted,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }

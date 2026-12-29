@@ -2,11 +2,16 @@ package com.sentinel.music.data.session
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.gson.reflect.TypeToken
 import com.sentinel.music.data.model.SentinelGson
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 
 class SessionManager(
     context: Context,
@@ -20,15 +25,24 @@ class SessionManager(
         Context.MODE_PRIVATE
     )
 
+    var keystoreErrorMessage: String? = null
+        private set
+
+    var isSecureStorageAvailable: Boolean = true
+        private set
+
     private val securePrefs: SharedPreferences = customSecurePrefs ?: createEncryptedPrefs(this.context)
 
     init {
+        if (customSecurePrefs == null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            runCatching { this.context.deleteSharedPreferences("sentinel_music_secure_fallback") }
+        }
         migrateLegacyTokenIfNeeded()
     }
 
     private fun createEncryptedPrefs(appCtx: Context): SharedPreferences {
         if (android.os.Build.VERSION.SDK_INT == 0) {
-            return appCtx.getSharedPreferences("sentinel_music_secure_fallback", Context.MODE_PRIVATE)
+            return InMemoryFailClosedPrefs()
         }
         return try {
             val masterKey = MasterKey.Builder(appCtx)
@@ -41,16 +55,19 @@ class SessionManager(
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
-            // Безопасный фоллбэк только для сред без Android Keystore (например, тестовые эмуляторы)
-            appCtx.getSharedPreferences("sentinel_music_secure_fallback", Context.MODE_PRIVATE)
+        } catch (e: Exception) {
+            // Fail-closed: запрещаем запись токенов и TLS-пинов в открытый XML SharedPreferences
+            Log.e("SessionManager", "Android Keystore недоступен, защищённое хранилище заблокировано: ${e.message}")
+            isSecureStorageAvailable = false
+            keystoreErrorMessage = "Ошибка защищённого хранилища (Android Keystore): ${e.message ?: "ключ недоступен"}. Войдите повторно."
+            InMemoryFailClosedPrefs()
         }
     }
 
     private fun migrateLegacyTokenIfNeeded() {
         val legacyToken = prefs.getString(KEY_TOKEN, null)
         if (!legacyToken.isNullOrBlank()) {
-            if (securePrefs.getString(KEY_TOKEN, null).isNullOrBlank()) {
+            if (isSecureStorageAvailable && securePrefs.getString(KEY_TOKEN, null).isNullOrBlank()) {
                 securePrefs.edit().putString(KEY_TOKEN, legacyToken).apply()
             }
             prefs.edit().remove(KEY_TOKEN).apply()
@@ -83,9 +100,12 @@ class SessionManager(
         set(value) = prefs.edit().putBoolean(KEY_IS_ADMIN, value).apply()
 
     val isLoggedIn: Boolean
-        get() = !token.isNullOrBlank()
+        get() = isSecureStorageAvailable && !token.isNullOrBlank()
 
     fun saveSession(serverUrl: String, token: String, username: String, isAdmin: Boolean) {
+        check(isSecureStorageAvailable) {
+            keystoreErrorMessage ?: "Защищённое хранилище Android Keystore недоступно"
+        }
         val formattedUrl = serverUrl.trim().removeSuffix("/")
         securePrefs.edit()
             .putString(KEY_TOKEN, token)
@@ -120,6 +140,7 @@ class SessionManager(
     }
 
     fun trustCertPin(host: String, port: Int, sha256Hex: String) {
+        if (!isSecureStorageAvailable) return
         val normalizedPin = sha256Hex.lowercase().replace(":", "").trim()
         if (normalizedPin.isBlank()) return
         val map = loadCertPinsMap().toMutableMap()
@@ -128,9 +149,9 @@ class SessionManager(
     }
 
     fun getTrustedCertPin(host: String, port: Int): String? {
+        if (!isSecureStorageAvailable) return null
         val map = loadCertPinsMap()
         return map[hostPortKey(host, port)]
-            ?: map["${host.trim().lowercase().removePrefix("[").substringBefore("]")}:-1"]
     }
 
     fun trustCertPinForUrl(url: String, sha256Hex: String) {
@@ -179,6 +200,17 @@ class SessionManager(
             return id
         }
 
+    private val _uiThemeFlow = MutableStateFlow(prefs.getString(KEY_UI_THEME, "obsidian-glass") ?: "obsidian-glass")
+    val uiThemeFlow: StateFlow<String> = _uiThemeFlow.asStateFlow()
+
+    var uiThemeId: String
+        get() = _uiThemeFlow.value
+        set(value) {
+            val clean = value.trim().ifBlank { "obsidian-glass" }
+            prefs.edit().putString(KEY_UI_THEME, clean).apply()
+            _uiThemeFlow.value = clean
+        }
+
     var isPcPlaybackHandoffEnabled: Boolean
         get() = prefs.getBoolean(KEY_PC_PLAYBACK_HANDOFF, true)
         set(value) = prefs.edit().putBoolean(KEY_PC_PLAYBACK_HANDOFF, value).apply()
@@ -192,6 +224,7 @@ class SessionManager(
         private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
         private const val KEY_LOUDNESS_TARGET_LUFS = "loudness_target_lufs"
         private const val KEY_DEVICE_ID = "remote_device_id"
+        private const val KEY_UI_THEME = "ui_theme_id"
         private const val KEY_PC_PLAYBACK_HANDOFF = "pc_playback_handoff"
         private const val KEY_LAST_TRACK_JSON = "last_track_json"
         private const val KEY_LAST_POSITION_MS = "last_position_ms"
@@ -216,4 +249,66 @@ class SessionManager(
 
     val lastQueueJson: String?
         get() = prefs.getString(KEY_LAST_QUEUE_JSON, null)
+}
+
+/**
+ * Невсетевое оперативное хранилище при недоступности Android Keystore:
+ * гарантирует отсутствие записи токенов и сертификатов на диск в открытом виде.
+ */
+private class InMemoryFailClosedPrefs : SharedPreferences {
+    private val map = ConcurrentHashMap<String, Any?>()
+
+    override fun getAll(): MutableMap<String, *> = map.toMutableMap()
+    override fun getString(key: String?, defValue: String?): String? = (map[key] as? String) ?: defValue
+    @Suppress("UNCHECKED_CAST")
+    override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+        (map[key] as? MutableSet<String>) ?: defValues
+    override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
+    override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
+    override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
+    override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+    override fun contains(key: String?): Boolean = key != null && map.containsKey(key)
+    override fun edit(): SharedPreferences.Editor = EditorImpl()
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+
+    inner class EditorImpl : SharedPreferences.Editor {
+        private val pending = mutableMapOf<String, Any?>()
+        private val removals = mutableSetOf<String>()
+        private var clearAll = false
+
+        override fun putString(key: String?, value: String?): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = value
+        }
+        override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = values
+        }
+        override fun putInt(key: String?, value: Int): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = value
+        }
+        override fun putLong(key: String?, value: Long): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = value
+        }
+        override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = value
+        }
+        override fun putBoolean(key: String?, value: Boolean): SharedPreferences.Editor = apply {
+            if (key != null) pending[key] = value
+        }
+        override fun remove(key: String?): SharedPreferences.Editor = apply {
+            if (key != null) removals.add(key)
+        }
+        override fun clear(): SharedPreferences.Editor = apply { clearAll = true }
+        override fun commit(): Boolean {
+            apply()
+            return true
+        }
+        override fun apply() {
+            if (clearAll) map.clear()
+            removals.forEach { map.remove(it) }
+            pending.forEach { (k, v) ->
+                if (v == null) map.remove(k) else map[k] = v
+            }
+        }
+    }
 }

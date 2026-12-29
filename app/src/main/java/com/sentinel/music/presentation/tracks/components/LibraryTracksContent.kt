@@ -30,8 +30,7 @@ import com.sentinel.music.presentation.components.media.LocalDeferUncachedCovers
 import com.sentinel.music.presentation.components.media.rememberIsFastScrolling
 import com.sentinel.music.presentation.main.TrackFilterMode
 import com.sentinel.music.presentation.main.TrackSortOrder
-
-private val LIBRARY_DIVIDER_COLOR = Color(0xFF1E1E1E)
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +64,7 @@ fun LibraryTracksContent(
     onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -80,12 +80,12 @@ fun LibraryTracksContent(
                 val isSelected = selectedFilter == mode
                 val chipAccentColor = when (mode) {
                     TrackFilterMode.MOOD_ENERGY -> Color(0xFFFF512F)
-                    TrackFilterMode.MOOD_CHILL -> Color(0xFF00B4DB)
-                    TrackFilterMode.MOOD_HAPPY -> Color(0xFFFFB300)
-                    TrackFilterMode.MOOD_SAD -> Color(0xFF5C6BC0)
-                    TrackFilterMode.FLAC_ONLY -> Color(0xFF1DB954)
-                    TrackFilterMode.LIKED -> Color(0xFFFF3366)
-                    else -> Color(0xFF8A2BE2)
+                    TrackFilterMode.MOOD_CHILL -> c.accentCyan
+                    TrackFilterMode.MOOD_HAPPY -> c.accentAmber
+                    TrackFilterMode.MOOD_SAD -> c.primarySoft
+                    TrackFilterMode.FLAC_ONLY -> c.accentGreen
+                    TrackFilterMode.LIKED -> c.accentLike
+                    else -> c.primary
                 }
                 FilterChip(
                     selected = isSelected,
@@ -102,12 +102,12 @@ fun LibraryTracksContent(
                     },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = chipAccentColor,
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFF23202A),
-                        labelColor = Color.LightGray
+                        selectedLabelColor = c.textOnAccent,
+                        containerColor = c.bgCard,
+                        labelColor = c.textSecondary
                     ),
                     border = FilterChipDefaults.filterChipBorder(
-                        borderColor = if (isSelected) chipAccentColor else Color(0xFF383444),
+                        borderColor = if (isSelected) chipAccentColor else c.borderColor,
                         enabled = true,
                         selected = isSelected
                     )
@@ -128,7 +128,7 @@ fun LibraryTracksContent(
                 Text(
                     text = "Сортировка:",
                     fontSize = 11.sp,
-                    color = Color.Gray,
+                    color = c.textMuted,
                     modifier = Modifier.padding(end = 2.dp)
                 )
                 TrackSortOrder.entries.forEach { order ->
@@ -147,13 +147,13 @@ fun LibraryTracksContent(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Color(0xFF3A2E52),
-                            selectedLabelColor = Color(0xFFD8B4FE),
-                            containerColor = Color(0xFF1A1722),
-                            labelColor = Color.Gray
+                            selectedContainerColor = c.primaryTint,
+                            selectedLabelColor = c.primarySoft,
+                            containerColor = c.bgCard,
+                            labelColor = c.textMuted
                         ),
                         border = FilterChipDefaults.filterChipBorder(
-                            borderColor = if (isSortSelected) Color(0xFF8A2BE2) else Color(0xFF2B2638),
+                            borderColor = if (isSortSelected) c.borderHighlight else c.borderSubtle,
                             enabled = true,
                             selected = isSortSelected
                         )
@@ -183,7 +183,7 @@ fun LibraryTracksContent(
                         "Всего треков: ${filteredTracks.size}"
                     },
                     fontSize = 13.sp,
-                    color = Color.Gray,
+                    color = c.textMuted,
                     fontWeight = FontWeight.Medium
                 )
                 if (searchQuery.isNotBlank() && !isSearchVisible) {
@@ -191,7 +191,7 @@ fun LibraryTracksContent(
                     Text(
                         text = "• Сбросить",
                         fontSize = 12.sp,
-                        color = Color(0xFFBB86FC),
+                        color = c.primarySoft,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
                             onResetSearch()
@@ -204,7 +204,7 @@ fun LibraryTracksContent(
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFF8A2BE2)
+                    color = c.primary
                 )
             } else {
                 IconButton(
@@ -217,7 +217,7 @@ fun LibraryTracksContent(
                     Icon(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = "Обновить медиатеку",
-                        tint = Color.Gray,
+                        tint = c.textMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -241,13 +241,13 @@ fun LibraryTracksContent(
                         Icon(
                             imageVector = if (searchQuery.isNotBlank()) Icons.Filled.SearchOff else Icons.Filled.MusicOff,
                             contentDescription = null,
-                            tint = Color.Gray,
+                            tint = c.textMuted,
                             modifier = Modifier.size(48.dp)
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
                             text = if (searchQuery.isNotBlank()) "Ничего не найдено" else "Список треков пуст",
-                            color = Color.White,
+                            color = c.textPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -258,7 +258,7 @@ fun LibraryTracksContent(
                             } else {
                                 "В вашей коллекции пока нет добавленных треков"
                             },
-                            color = Color.Gray,
+                            color = c.textMuted,
                             fontSize = 13.sp
                         )
                     }
@@ -301,7 +301,7 @@ fun LibraryTracksContent(
                                 onAddToPlaylistClick = onAddToPlaylistClick,
                                 onReplaceTrackClick = onReplaceTrackClick
                             )
-                            HorizontalDivider(color = LIBRARY_DIVIDER_COLOR)
+                            HorizontalDivider(color = c.borderSubtle)
                         }
                     }
                 }

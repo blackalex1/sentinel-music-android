@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,8 +27,7 @@ import com.sentinel.music.presentation.home.components.MoodCollectionsSection
 import com.sentinel.music.presentation.home.components.RecentTrackRow
 import com.sentinel.music.presentation.home.models.DEFAULT_HOME_MOODS
 import com.sentinel.music.presentation.main.MoodCountsSummary
-
-private val HOME_DIVIDER_COLOR = Color(0xFF1F1F1F)
+import com.sentinel.music.ui.theme.SentinelTheme
 
 // Экспорт для обратной совместимости
 typealias HomeMoodItem = com.sentinel.music.presentation.home.models.HomeMoodItem
@@ -65,6 +63,7 @@ fun HomeScreen(
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
     onRefreshMetadataClick: ((TrackDto) -> Unit)? = null
 ) {
+    val c = SentinelTheme.colors
     val listState = rememberLazyListState()
     val isFastScrolling by rememberIsFastScrolling(listState)
 
@@ -116,14 +115,14 @@ fun HomeScreen(
                             text = "Недавно добавленные",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = c.textPrimary
                         )
                         if (totalDisplayCount > 0) {
                             Text(
                                 text = "Все треки ($totalDisplayCount) →",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFBB86FC),
+                                color = c.primarySoft,
                                 modifier = Modifier
                                     .clickable(onClick = onViewAllTracksClick)
                                     .padding(vertical = 4.dp, horizontal = 4.dp)
@@ -136,7 +135,7 @@ fun HomeScreen(
                     item(key = "home_loading_placeholder", contentType = "status") {
                         Text(
                             text = "Загрузка фонотеки...",
-                            color = Color.Gray,
+                            color = c.textMuted,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(vertical = 24.dp)
                         )
@@ -169,7 +168,7 @@ fun HomeScreen(
                             onDeleteFromServerClick = onDeleteFromServerClick,
                             onRefreshMetadataClick = onRefreshMetadataClick
                         )
-                        HorizontalDivider(color = HOME_DIVIDER_COLOR)
+                        HorizontalDivider(color = c.borderSubtle)
                     }
 
                     if (isLoadingMoreRecents) {
@@ -183,7 +182,7 @@ fun HomeScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color(0xFF8A2BE2)
+                                    color = c.primary
                                 )
                             }
                         }
@@ -197,7 +196,7 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = "Показаны все треки (${recentTracks.size})",
-                                    color = Color.Gray,
+                                    color = c.textMuted,
                                     fontSize = 12.sp
                                 )
                             }

@@ -21,7 +21,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.domain.models.LyricLine
 import com.sentinel.music.domain.usecase.SyncLyricsUseCase
+import com.sentinel.music.presentation.components.media.LocalDeferUncachedCovers
+import com.sentinel.music.presentation.components.media.TrackCoverCache
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun LyricsWidget(
@@ -29,18 +33,24 @@ fun LyricsWidget(
     currentProgressMs: Long,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    progressMsFlow: StateFlow<Long>? = null,
     onLineClick: (Long) -> Unit = {}
 ) {
     val syncUseCase = remember { SyncLyricsUseCase() }
     val listState = rememberLazyListState()
     val centerOffsetPx = with(LocalDensity.current) { -100.dp.roundToPx() }
+    val effectiveProgressMs = if (progressMsFlow != null) {
+        progressMsFlow.collectAsState().value
+    } else {
+        currentProgressMs
+    }
 
     // Плавное локальное время
-    var smoothTimeMs by remember { mutableLongStateOf(currentProgressMs) }
+    var smoothTimeMs by remember { mutableLongStateOf(effectiveProgressMs) }
 
-    LaunchedEffect(currentProgressMs, isPlaying) {
-        if (Math.abs(smoothTimeMs - currentProgressMs) > 400 || !isPlaying) {
-            smoothTimeMs = currentProgressMs
+    LaunchedEffect(effectiveProgressMs, isPlaying) {
+        if (Math.abs(smoothTimeMs - effectiveProgressMs) > 400 || !isPlaying) {
+            smoothTimeMs = effectiveProgressMs
         }
         if (isPlaying) {
             val startReal = System.currentTimeMillis()
@@ -68,6 +78,7 @@ fun LyricsWidget(
         }
     }
 
+    val c = SentinelTheme.colors
     if (lyrics.isEmpty()) {
         Box(
             modifier = modifier.fillMaxSize(),
@@ -76,7 +87,7 @@ fun LyricsWidget(
             Text(
                 text = "Текст песни недоступен",
                 style = MaterialTheme.typography.bodyLarge,
-                color = Color.Gray
+                color = c.textMuted
             )
         }
         return
@@ -105,7 +116,7 @@ fun LyricsWidget(
                 text = line.text,
                 fontSize = 20.sp,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                color = if (isActive) Color.White else Color.LightGray,
+                color = if (isActive) c.textPrimary else c.textSecondary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()

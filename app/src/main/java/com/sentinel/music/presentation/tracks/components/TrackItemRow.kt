@@ -24,12 +24,9 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.DownloadStatusIndicator
 import com.sentinel.music.presentation.components.media.TrackCover
 import com.sentinel.music.presentation.components.track.TrackActionDropdown
+import com.sentinel.music.ui.theme.SentinelTheme
 
-private val TRACK_ROW_ACTIVE_BG = Color(0x228A2BE2)
 private val TRACK_ROW_ACTIVE_SHAPE = RoundedCornerShape(12.dp)
-private val TRACK_ROW_ACTIVE_TITLE_COLOR = Color(0xFFBB86FC)
-private val TRACK_ROW_FLAC_COLOR = Color(0xFF1DB954)
-private val TRACK_ROW_LIKED_COLOR = Color(0xFFFF3366)
 
 @Composable
 fun TrackItemRow(
@@ -49,6 +46,7 @@ fun TrackItemRow(
     onAddToPlaylistClick: ((TrackDto) -> Unit)? = null,
     onReplaceTrackClick: ((TrackDto) -> Unit)? = null
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
 
     Row(
@@ -56,7 +54,7 @@ fun TrackItemRow(
             .fillMaxWidth()
             .then(
                 if (isPlayingCurrent) {
-                    Modifier.background(TRACK_ROW_ACTIVE_BG, TRACK_ROW_ACTIVE_SHAPE)
+                    Modifier.background(c.primaryTint, TRACK_ROW_ACTIVE_SHAPE)
                 } else {
                     Modifier
                 }
@@ -70,7 +68,8 @@ fun TrackItemRow(
             serverUrl = serverUrl,
             token = token,
             size = 48.dp,
-            shapeRadius = 8.dp
+            shapeRadius = 8.dp,
+            customCoverUrl = track.coverUrl
         )
 
         Spacer(Modifier.width(12.dp))
@@ -81,7 +80,7 @@ fun TrackItemRow(
         ) {
             Text(
                 text = track.safeTitle,
-                color = if (isPlayingCurrent) TRACK_ROW_ACTIVE_TITLE_COLOR else Color.White,
+                color = if (isPlayingCurrent) c.primarySoft else c.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -91,7 +90,7 @@ fun TrackItemRow(
                 Text(
                     text = track.safeArtist,
                     modifier = Modifier.weight(1f, fill = false),
-                    color = Color.Gray,
+                    color = c.textMuted,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -102,7 +101,7 @@ fun TrackItemRow(
                     Text(
                         text = format.uppercase(),
                         fontSize = 10.sp,
-                        color = if (format.equals("flac", ignoreCase = true)) TRACK_ROW_FLAC_COLOR else Color.Gray,
+                        color = if (format.equals("flac", ignoreCase = true)) c.accentGreen else c.textMuted,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false
@@ -128,7 +127,7 @@ fun TrackItemRow(
             Icon(
                 imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = "Лайк",
-                tint = if (track.isLiked) TRACK_ROW_LIKED_COLOR else Color.Gray,
+                tint = if (track.isLiked) c.accentLike else c.textMuted,
                 modifier = Modifier.size(20.dp)
             )
         }

@@ -20,6 +20,7 @@ import okhttp3.MultipartBody
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
@@ -47,6 +48,11 @@ interface MusicApiService {
 
     @GET("/api/auth/me")
     suspend fun getMe(): com.sentinel.music.data.model.UserProfileDto
+
+    @GET("/api/auth/me")
+    suspend fun getMeWithToken(
+        @Header("Authorization") authorization: String
+    ): com.sentinel.music.data.model.UserProfileDto
 
     @POST("/api/auth/login")
     suspend fun login(@Body req: AuthRequest): AuthResponse

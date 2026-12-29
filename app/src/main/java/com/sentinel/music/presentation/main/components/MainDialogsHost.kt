@@ -52,13 +52,13 @@ fun MainDialogsHost(
         exit = slideOutVertically(targetOffsetY = { it }),
         modifier = Modifier.zIndex(10f)
     ) {
-        val liveProgressMs by viewModel.liveProgressMs.collectAsState()
         ExpandedPlayerModal(
             track = state.currentTrack,
             isPlaying = state.isPlaying,
             isLiked = state.isLiked,
             isDisliked = state.isDisliked,
-            currentProgressMs = liveProgressMs,
+            currentProgressMs = state.currentProgressMs,
+            progressMsFlow = viewModel.liveProgressMs,
             durationMs = state.durationMs,
             lyrics = state.lyrics,
             serverUrl = serverUrl,

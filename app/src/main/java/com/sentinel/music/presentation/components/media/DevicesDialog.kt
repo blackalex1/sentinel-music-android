@@ -1,5 +1,6 @@
 package com.sentinel.music.presentation.components.media
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,13 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.sentinel.music.data.model.PartyInfoDto
 import com.sentinel.music.data.model.RemoteDeviceDto
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun DevicesDialog(
@@ -41,12 +42,15 @@ fun DevicesDialog(
     onDismiss: () -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss) {
+        val colors = SentinelTheme.colors
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp),
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF1E1A26),
+            color = colors.bgModal,
+            border = BorderStroke(1.dp, colors.borderColor),
             tonalElevation = 8.dp
         ) {
             Column(
@@ -65,13 +69,13 @@ fun DevicesDialog(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF8A2BE2).copy(alpha = 0.2f)),
+                                .background(colors.primaryTint),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Cast,
                                 contentDescription = null,
-                                tint = Color(0xFFBB86FC),
+                                tint = colors.primarySoft,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -81,14 +85,14 @@ fun DevicesDialog(
                                 text = "SENTINEL CONNECT",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFBB86FC),
+                                color = colors.primarySoft,
                                 letterSpacing = 1.sp
                             )
                             Text(
                                 text = "Устройства воспроизведения",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = colors.textPrimary
                             )
                         }
                     }
@@ -97,7 +101,7 @@ fun DevicesDialog(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Закрыть",
-                            tint = Color.Gray
+                            tint = colors.textMuted
                         )
                     }
                 }
@@ -151,15 +155,15 @@ fun DevicesDialog(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFF231D30),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3E2D59))
+                            color = colors.bgCard,
+                            border = BorderStroke(1.dp, colors.borderHighlight)
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         imageVector = Icons.Filled.Groups,
                                         contentDescription = null,
-                                        tint = Color(0xFFBB86FC),
+                                        tint = colors.primarySoft,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -167,14 +171,14 @@ fun DevicesDialog(
                                         text = "Party Mode",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = colors.textPrimary
                                     )
                                     if (partyInfo != null) {
                                         Spacer(Modifier.weight(1f))
                                         Text(
                                             text = "${partyInfo.safeMembers.size} уч.",
                                             fontSize = 11.sp,
-                                            color = Color(0xFF1DB954),
+                                            color = colors.accentGreen,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -185,7 +189,7 @@ fun DevicesDialog(
                                     Text(
                                         text = "${partyInfo.name} • $trackLine",
                                         fontSize = 12.sp,
-                                        color = Color.LightGray,
+                                        color = colors.textSecondary,
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.height(8.dp))
@@ -193,37 +197,47 @@ fun DevicesDialog(
                                         OutlinedButton(
                                             onClick = onJoinParty,
                                             modifier = Modifier.weight(1f),
-                                            contentPadding = PaddingValues(vertical = 6.dp)
+                                            contentPadding = PaddingValues(vertical = 6.dp),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                                            border = BorderStroke(1.dp, colors.borderColor)
                                         ) {
                                             Text("Синхр.", fontSize = 12.sp)
                                         }
                                         Button(
                                             onClick = onLeaveParty,
                                             modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF6679)),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.accentRose,
+                                                contentColor = colors.textOnAccent
+                                            ),
                                             contentPadding = PaddingValues(vertical = 6.dp)
                                         ) {
-                                            Text("Выйти", fontSize = 12.sp, color = Color.Black)
+                                            Text("Выйти", fontSize = 12.sp)
                                         }
                                     }
                                 } else {
                                     Text(
                                         text = "Слушайте треки синхронно с другими вашими устройствами.",
                                         fontSize = 12.sp,
-                                        color = Color.Gray
+                                        color = colors.textMuted
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilledTonalButton(
                                             onClick = onCreateParty,
                                             modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF8A2BE2))
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = colors.primary,
+                                                contentColor = colors.textOnAccent
+                                            )
                                         ) {
-                                            Text("Создать", fontSize = 12.sp, color = Color.White)
+                                            Text("Создать", fontSize = 12.sp)
                                         }
                                         OutlinedButton(
                                             onClick = onJoinParty,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.textPrimary),
+                                            border = BorderStroke(1.dp, colors.borderColor)
                                         ) {
                                             Text("Войти", fontSize = 12.sp)
                                         }
@@ -241,7 +255,8 @@ fun DevicesDialog(
                                     .fillMaxWidth()
                                     .padding(top = 8.dp),
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF16121D)
+                                color = colors.bgWell,
+                                border = BorderStroke(1.dp, colors.borderSubtle)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -250,14 +265,14 @@ fun DevicesDialog(
                                     Icon(
                                         imageVector = Icons.Filled.Computer,
                                         contentDescription = null,
-                                        tint = Color.Gray,
+                                        tint = colors.textMuted,
                                         modifier = Modifier.size(28.dp)
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(
                                         text = "Откройте Sentinel Music на компьютере или в браузере, чтобы управлять воспроизведением с телефона.",
                                         fontSize = 12.sp,
-                                        color = Color.LightGray,
+                                        color = colors.textSecondary,
                                         lineHeight = 16.sp
                                     )
                                 }
@@ -279,8 +294,9 @@ private fun DeviceItemRow(
     isOnline: Boolean = true,
     onClick: () -> Unit
 ) {
-    val borderColor = if (isSelected) Color(0xFF1DB954) else Color(0xFF2C2638)
-    val bgColor = if (isSelected) Color(0x1A1DB954) else Color(0xFF241F30)
+    val colors = SentinelTheme.colors
+    val borderColor = if (isSelected) colors.accentGreen else colors.borderColor
+    val bgColor = if (isSelected) colors.accentGreen.copy(alpha = 0.14f) else colors.bgCard
 
     Surface(
         modifier = Modifier
@@ -300,13 +316,13 @@ private fun DeviceItemRow(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) Color(0xFF1DB954).copy(alpha = 0.2f) else Color(0xFF332B45)),
+                    .background(if (isSelected) colors.accentGreen.copy(alpha = 0.18f) else colors.bgWell),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (isSelected) Color(0xFF1DB954) else Color.White,
+                    tint = if (isSelected) colors.accentGreen else colors.textPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -319,7 +335,7 @@ private fun DeviceItemRow(
                         text = name,
                         fontSize = 15.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) Color(0xFF1DB954) else Color.White
+                        color = if (isSelected) colors.accentGreen else colors.textPrimary
                     )
                     if (isOnline) {
                         Spacer(Modifier.width(6.dp))
@@ -327,7 +343,7 @@ private fun DeviceItemRow(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF1DB954))
+                                .background(colors.accentGreen)
                         )
                     }
                 }
@@ -335,7 +351,7 @@ private fun DeviceItemRow(
                 Text(
                     text = description,
                     fontSize = 11.sp,
-                    color = if (isSelected) Color.White.copy(alpha = 0.8f) else Color.Gray,
+                    color = if (isSelected) colors.textSecondary else colors.textMuted,
                     maxLines = 1
                 )
             }
@@ -344,7 +360,7 @@ private fun DeviceItemRow(
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = "Активно",
-                    tint = Color(0xFF1DB954),
+                    tint = colors.accentGreen,
                     modifier = Modifier.size(22.dp)
                 )
             }

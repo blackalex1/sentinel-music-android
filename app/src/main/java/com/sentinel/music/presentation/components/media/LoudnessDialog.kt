@@ -93,11 +93,12 @@ fun LoudnessDialog(
     onDismiss: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(initialTab) }
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1A26),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.Gray) }
+        containerColor = colors.bgModal,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = colors.textDim) }
     ) {
         Column(
             modifier = Modifier
@@ -118,7 +119,7 @@ fun LoudnessDialog(
                     Icon(
                         imageVector = if (selectedTab == 0) Icons.Filled.Tune else Icons.Filled.Equalizer,
                         contentDescription = null,
-                        tint = Color(0xFF8A2BE2),
+                        tint = colors.primarySoft,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(Modifier.width(10.dp))
@@ -127,17 +128,17 @@ fun LoudnessDialog(
                             text = if (selectedTab == 0) "Единый уровень громкости" else "Эквалайзер звука",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = colors.textPrimary
                         )
                         Text(
                             text = if (selectedTab == 0) "EBU R128 / ReplayGain" else "Аппаратная калибровка частот",
                             fontSize = 12.sp,
-                            color = Color.LightGray
+                            color = colors.textSecondary
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Filled.Close, contentDescription = "Закрыть", tint = Color.Gray)
+                    Icon(Icons.Filled.Close, contentDescription = "Закрыть", tint = colors.textMuted)
                 }
             }
 
@@ -153,7 +154,11 @@ fun LoudnessDialog(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { selectedTab = 0 },
-                    color = if (selectedTab == 0) Color(0xFF8A2BE2) else Color(0xFF262132),
+                    color = if (selectedTab == 0) colors.primary else colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selectedTab == 0) colors.borderHighlight else colors.borderColor
+                    ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -164,13 +169,13 @@ fun LoudnessDialog(
                         Icon(
                             Icons.Filled.Tune,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (selectedTab == 0) colors.textOnAccent else colors.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             "Громкость (LUFS)",
-                            color = Color.White,
+                            color = if (selectedTab == 0) colors.textOnAccent else colors.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
                         )
@@ -182,7 +187,11 @@ fun LoudnessDialog(
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { selectedTab = 1 },
-                    color = if (selectedTab == 1) Color(0xFF8A2BE2) else Color(0xFF262132),
+                    color = if (selectedTab == 1) colors.primary else colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selectedTab == 1) colors.borderHighlight else colors.borderColor
+                    ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -193,13 +202,13 @@ fun LoudnessDialog(
                         Icon(
                             Icons.Filled.Equalizer,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (selectedTab == 1) colors.textOnAccent else colors.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             "Эквалайзер (EQ)",
-                            color = Color.White,
+                            color = if (selectedTab == 1) colors.textOnAccent else colors.textSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
                         )
@@ -217,7 +226,8 @@ fun LoudnessDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { onToggleEnabled(!isEnabled) },
-                    color = Color(0xFF262132),
+                    color = colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
@@ -232,12 +242,12 @@ fun LoudnessDialog(
                                 text = "Выравнивание громкости",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = Color.White
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = "Устраняет резкие скачки громкости между тихими и громкими записями",
                                 fontSize = 12.sp,
-                                color = Color(0xFFB0A8C0),
+                                color = colors.textMuted,
                                 modifier = Modifier.padding(top = 4.dp, end = 12.dp)
                             )
                         }
@@ -245,10 +255,10 @@ fun LoudnessDialog(
                             checked = isEnabled,
                             onCheckedChange = onToggleEnabled,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF8A2BE2),
-                                uncheckedThumbColor = Color.LightGray,
-                                uncheckedTrackColor = Color(0xFF383244)
+                                checkedThumbColor = colors.textOnAccent,
+                                checkedTrackColor = colors.primary,
+                                uncheckedThumbColor = colors.textMuted,
+                                uncheckedTrackColor = colors.bgWell
                             )
                         )
                     }
@@ -261,14 +271,15 @@ fun LoudnessDialog(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF16131D)
+                        color = colors.bgWell,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderSubtle)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = "Текущий трек: ${currentTrack.artist} — ${currentTrack.title}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = colors.textPrimary,
                                 maxLines = 1
                             )
                             Spacer(Modifier.height(8.dp))
@@ -277,17 +288,17 @@ fun LoudnessDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column {
-                                    Text("Исходная громкость", fontSize = 11.sp, color = Color.Gray)
+                                    Text("Исходная громкость", fontSize = 11.sp, color = colors.textMuted)
                                     val lufs = currentTrack.loudnessLufs
                                     Text(
                                         text = if (lufs != null) "%.1f LUFS".format(lufs) else "Не измерена",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00B4DB)
+                                        color = colors.accentCyan
                                     )
                                 }
                                 Column {
-                                    Text("Коррекция (Gain)", fontSize = 11.sp, color = Color.Gray)
+                                    Text("Коррекция (Gain)", fontSize = 11.sp, color = colors.textMuted)
                                     val gain = currentTrack.gainDb
                                     Text(
                                         text = if (gain != null) {
@@ -295,16 +306,16 @@ fun LoudnessDialog(
                                         } else "0.0 dB",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (gain != null && gain > 0) Color(0xFFFFB300) else Color(0xFF1DB954)
+                                        color = if (gain != null && gain > 0) colors.accentAmber else colors.accentGreen
                                     )
                                 }
                                 Column {
-                                    Text("Статус", fontSize = 11.sp, color = Color.Gray)
+                                    Text("Статус", fontSize = 11.sp, color = colors.textMuted)
                                     Text(
                                         text = if (isEnabled) "Применено" else "Отключено",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isEnabled) Color(0xFF8A2BE2) else Color.Gray
+                                        color = if (isEnabled) colors.primarySoft else colors.textMuted
                                     )
                                 }
                             }
@@ -321,7 +332,7 @@ fun LoudnessDialog(
                             text = "Целевой стандарт громкости",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = colors.textPrimary,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
 
@@ -336,10 +347,10 @@ fun LoudnessDialog(
                                         .clickable { onSelectTargetLufs(preset.lufs) }
                                         .border(
                                             width = if (isSelected) 1.5.dp else 1.dp,
-                                            color = if (isSelected) Color(0xFF8A2BE2) else Color(0xFF2E293A),
+                                            color = if (isSelected) colors.primary else colors.borderColor,
                                             shape = shape
                                         ),
-                                    color = if (isSelected) Color(0xFF2C1E40) else Color(0xFF211D2B),
+                                    color = if (isSelected) colors.primaryTint else colors.bgCard,
                                     shape = shape
                                 ) {
                                     Row(
@@ -354,19 +365,19 @@ fun LoudnessDialog(
                                                 text = preset.title,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 fontSize = 14.sp,
-                                                color = if (isSelected) Color.White else Color.LightGray
+                                                color = if (isSelected) colors.textPrimary else colors.textSecondary
                                             )
                                             Text(
                                                 text = preset.subtitle,
                                                 fontSize = 11.sp,
-                                                color = Color.Gray
+                                                color = colors.textMuted
                                             )
                                         }
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = null,
-                                                tint = Color(0xFF8A2BE2),
+                                                tint = colors.primarySoft,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -384,7 +395,7 @@ fun LoudnessDialog(
                     text = "Динамический лимитер (DSP)",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = colors.textPrimary,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Text(
@@ -394,14 +405,15 @@ fun LoudnessDialog(
                         "Для локального аудио требуется Android 9+ (синхронизация с ПК активна)"
                     },
                     fontSize = 11.sp,
-                    color = Color.Gray,
+                    color = colors.textMuted,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF16131D)
+                    color = colors.bgWell,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderSubtle)
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
@@ -409,14 +421,23 @@ fun LoudnessDialog(
                     ) {
                         LIMITER_MODES.forEach { mode ->
                             val isSelected = currentLimiterMode == mode.id
+                            val badgeTint = when (mode.id) {
+                                "soft" -> colors.accentGreen
+                                "balanced" -> colors.accentCyan
+                                "night" -> colors.accentAmber
+                                else -> colors.primarySoft
+                            }
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { onSelectLimiterMode(mode.id) },
-                                color = if (isSelected) Color(0xFF2B223D) else Color(0xFF1E1A26),
+                                color = if (isSelected) colors.primaryTint else colors.bgCard,
                                 shape = RoundedCornerShape(12.dp),
-                                border = if (isSelected) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8A2BE2)) else null
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (isSelected) colors.primary else colors.borderColor
+                                )
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -431,18 +452,18 @@ fun LoudnessDialog(
                                                 text = mode.title,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                 fontSize = 14.sp,
-                                                color = if (isSelected) Color.White else Color.LightGray
+                                                color = if (isSelected) colors.textPrimary else colors.textSecondary
                                             )
                                             Spacer(Modifier.width(8.dp))
                                             Surface(
-                                                color = if (mode.id == "soft") Color(0x331DB954) else Color(0x33BB86FC),
+                                                color = badgeTint.copy(alpha = 0.16f),
                                                 shape = RoundedCornerShape(6.dp)
                                             ) {
                                                 Text(
                                                     text = mode.badge,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (mode.id == "soft") Color(0xFF1DB954) else Color(0xFFBB86FC),
+                                                    color = badgeTint,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -450,14 +471,14 @@ fun LoudnessDialog(
                                         Text(
                                             text = mode.description,
                                             fontSize = 11.sp,
-                                            color = Color.Gray
+                                            color = colors.textMuted
                                         )
                                     }
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Filled.Check,
                                             contentDescription = null,
-                                            tint = Color(0xFF8A2BE2),
+                                            tint = colors.primarySoft,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -478,7 +499,8 @@ fun LoudnessDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { onToggleEqualizer(!equalizerState.isEnabled) },
-                    color = Color(0xFF262132),
+                    color = colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
@@ -493,12 +515,12 @@ fun LoudnessDialog(
                                 text = "Включить эквалайзер",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = Color.White
+                                color = colors.textPrimary
                             )
                             Text(
                                 text = "Кастомизация тембра и амплитуды частотных диапазонов",
                                 fontSize = 12.sp,
-                                color = Color(0xFFB0A8C0),
+                                color = colors.textMuted,
                                 modifier = Modifier.padding(top = 4.dp, end = 12.dp)
                             )
                         }
@@ -506,10 +528,10 @@ fun LoudnessDialog(
                             checked = equalizerState.isEnabled,
                             onCheckedChange = onToggleEqualizer,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF8A2BE2),
-                                uncheckedThumbColor = Color.LightGray,
-                                uncheckedTrackColor = Color(0xFF383244)
+                                checkedThumbColor = colors.textOnAccent,
+                                checkedTrackColor = colors.primary,
+                                uncheckedThumbColor = colors.textMuted,
+                                uncheckedTrackColor = colors.bgWell
                             )
                         )
                     }
@@ -522,7 +544,7 @@ fun LoudnessDialog(
                     text = "Пресеты звучания",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = colors.textPrimary,
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
                 val allPresets = EqualizerManager.PRESET_VALUES.keys.toList() + "Пользовательский"
@@ -546,15 +568,15 @@ fun LoudnessDialog(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF8A2BE2),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color(0xFF262132),
-                                labelColor = Color.LightGray,
-                                disabledContainerColor = Color(0xFF1E1A26),
-                                disabledLabelColor = Color.DarkGray
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = colors.textOnAccent,
+                                containerColor = colors.bgCard,
+                                labelColor = colors.textSecondary,
+                                disabledContainerColor = colors.bgWell,
+                                disabledLabelColor = colors.textDim
                             ),
                             border = FilterChipDefaults.filterChipBorder(
-                                borderColor = if (isSelected) Color(0xFF8A2BE2) else Color(0xFF383244),
+                                borderColor = if (isSelected) colors.primary else colors.borderColor,
                                 enabled = equalizerState.isEnabled,
                                 selected = isSelected
                             )
@@ -568,7 +590,8 @@ fun LoudnessDialog(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF231E2E)
+                    color = colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -580,12 +603,13 @@ fun LoudnessDialog(
                                 text = "Частотные диапазоны",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = colors.textPrimary
                             )
                             TextButton(
                                 onClick = onResetEqualizer,
                                 enabled = equalizerState.isEnabled,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                colors = ButtonDefaults.textButtonColors(contentColor = colors.primarySoft)
                             ) {
                                 Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -612,7 +636,7 @@ fun LoudnessDialog(
                                         text = freqLabel,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
-                                        color = if (equalizerState.isEnabled) Color.White else Color.Gray
+                                        color = if (equalizerState.isEnabled) colors.textPrimary else colors.textMuted
                                     )
                                     val bandDesc = when (band.index) {
                                         0 -> "Суббас"
@@ -624,7 +648,7 @@ fun LoudnessDialog(
                                     Text(
                                         text = bandDesc,
                                         fontSize = 10.sp,
-                                        color = Color.Gray
+                                        color = colors.textMuted
                                     )
                                 }
 
@@ -637,11 +661,11 @@ fun LoudnessDialog(
                                         .weight(1f)
                                         .padding(horizontal = 4.dp),
                                     colors = SliderDefaults.colors(
-                                        thumbColor = Color.White,
-                                        activeTrackColor = Color(0xFF8A2BE2),
-                                        inactiveTrackColor = Color(0xFF383244),
-                                        disabledThumbColor = Color.Gray,
-                                        disabledActiveTrackColor = Color(0xFF484055)
+                                        thumbColor = colors.primarySoft,
+                                        activeTrackColor = colors.primary,
+                                        inactiveTrackColor = colors.bgWell,
+                                        disabledThumbColor = colors.textDim,
+                                        disabledActiveTrackColor = colors.borderColor
                                     )
                                 )
 
@@ -653,8 +677,8 @@ fun LoudnessDialog(
                                 Text(
                                     text = levelFormatted,
                                     color = if (equalizerState.isEnabled && kotlin.math.abs(band.currentLevelDb) > 0.1f) {
-                                        Color(0xFF8A2BE2)
-                                    } else Color.LightGray,
+                                        colors.primarySoft
+                                    } else colors.textMuted,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
                                     modifier = Modifier.width(62.dp),
@@ -672,14 +696,15 @@ fun LoudnessDialog(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFF231E2E)
+                    color = colors.bgCard,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "Звуковые эффекты",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = colors.textPrimary,
                             modifier = Modifier.padding(bottom = 8.dp)
                         )
 
@@ -689,8 +714,8 @@ fun LoudnessDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.width(100.dp)) {
-                                Text("Bass Boost", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-                                Text("Суббас", fontSize = 10.sp, color = Color.Gray)
+                                Text("Bass Boost", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colors.textPrimary)
+                                Text("Суббас", fontSize = 10.sp, color = colors.textMuted)
                             }
                             val bbPercent = (equalizerState.bassBoostStrength / 10).toFloat()
                             Slider(
@@ -702,16 +727,18 @@ fun LoudnessDialog(
                                     .weight(1f)
                                     .padding(horizontal = 4.dp),
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color(0xFFFF512F),
-                                    inactiveTrackColor = Color(0xFF383244)
+                                    thumbColor = colors.accentAmber,
+                                    activeTrackColor = colors.accentAmber,
+                                    inactiveTrackColor = colors.bgWell,
+                                    disabledThumbColor = colors.textDim,
+                                    disabledActiveTrackColor = colors.borderColor
                                 )
                             )
                             Text(
                                 text = "${bbPercent.toInt()}%",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
-                                color = if (bbPercent > 0 && equalizerState.isEnabled) Color(0xFFFF512F) else Color.LightGray,
+                                color = if (bbPercent > 0 && equalizerState.isEnabled) colors.accentAmber else colors.textMuted,
                                 modifier = Modifier.width(45.dp),
                                 textAlign = TextAlign.End
                             )
@@ -725,8 +752,8 @@ fun LoudnessDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.width(100.dp)) {
-                                Text("Объём 3D", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-                                Text("Виртуализатор", fontSize = 10.sp, color = Color.Gray)
+                                Text("Объём 3D", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = colors.textPrimary)
+                                Text("Виртуализатор", fontSize = 10.sp, color = colors.textMuted)
                             }
                             val virtPercent = (equalizerState.virtualizerStrength / 10).toFloat()
                             Slider(
@@ -738,16 +765,18 @@ fun LoudnessDialog(
                                     .weight(1f)
                                     .padding(horizontal = 4.dp),
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color.White,
-                                    activeTrackColor = Color(0xFF00B4DB),
-                                    inactiveTrackColor = Color(0xFF383244)
+                                    thumbColor = colors.accentCyan,
+                                    activeTrackColor = colors.accentCyan,
+                                    inactiveTrackColor = colors.bgWell,
+                                    disabledThumbColor = colors.textDim,
+                                    disabledActiveTrackColor = colors.borderColor
                                 )
                             )
                             Text(
                                 text = "${virtPercent.toInt()}%",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
-                                color = if (virtPercent > 0 && equalizerState.isEnabled) Color(0xFF00B4DB) else Color.LightGray,
+                                color = if (virtPercent > 0 && equalizerState.isEnabled) colors.accentCyan else colors.textMuted,
                                 modifier = Modifier.width(45.dp),
                                 textAlign = TextAlign.End
                             )

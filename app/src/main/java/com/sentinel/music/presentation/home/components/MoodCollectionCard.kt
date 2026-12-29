@@ -1,5 +1,6 @@
 package com.sentinel.music.presentation.home.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -12,12 +13,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.presentation.home.models.HomeMoodItem
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun MoodCollectionCard(
@@ -27,16 +28,24 @@ fun MoodCollectionCard(
     onClick: () -> Unit,
     onPlayClick: () -> Unit
 ) {
+    val c = SentinelTheme.colors
+    val cardGradient = if (c.isDark) {
+        mood.gradient
+    } else {
+        listOf(c.bgCardSolid, mood.accentColor.copy(alpha = 0.08f))
+    }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF1E1A26),
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.borderColor),
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable { onClick() }
     ) {
         Box(
             modifier = Modifier
-                .background(Brush.linearGradient(mood.gradient))
+                .background(Brush.linearGradient(cardGradient))
                 .padding(14.dp)
         ) {
             Column {
@@ -47,7 +56,7 @@ fun MoodCollectionCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = mood.accentColor.copy(alpha = 0.2f),
+                        color = mood.accentColor.copy(alpha = 0.18f),
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -65,7 +74,7 @@ fun MoodCollectionCard(
                         modifier = Modifier.size(32.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = mood.accentColor,
-                            contentColor = Color.White
+                            contentColor = c.textOnAccent
                         )
                     ) {
                         Icon(
@@ -82,12 +91,12 @@ fun MoodCollectionCard(
                     text = mood.title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = c.textPrimary
                 )
                 Text(
                     text = mood.description,
                     fontSize = 11.sp,
-                    color = Color.LightGray.copy(alpha = 0.8f),
+                    color = c.textSecondary,
                     maxLines = 2,
                     lineHeight = 14.sp,
                     overflow = TextOverflow.Ellipsis

@@ -1,5 +1,6 @@
 package com.sentinel.music.presentation.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -11,10 +12,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun DownloadStatusIndicator(
@@ -23,6 +24,8 @@ fun DownloadStatusIndicator(
     isDownloading: Boolean = false,
     showText: Boolean = true
 ) {
+    val colors = SentinelTheme.colors
+
     if (isDownloading) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -30,7 +33,7 @@ fun DownloadStatusIndicator(
         ) {
             CircularProgressIndicator(
                 strokeWidth = 2.dp,
-                color = Color(0xFFBB86FC),
+                color = colors.primarySoft,
                 modifier = Modifier.size(11.dp)
             )
             if (showText) {
@@ -38,7 +41,7 @@ fun DownloadStatusIndicator(
                 Text(
                     text = "Загрузка...",
                     fontSize = 10.sp,
-                    color = Color(0xFFBB86FC),
+                    color = colors.primarySoft,
                     fontWeight = FontWeight.Medium
                 )
             }
@@ -46,7 +49,8 @@ fun DownloadStatusIndicator(
     } else if (isDownloaded) {
         Surface(
             shape = RoundedCornerShape(4.dp),
-            color = Color(0x221DB954),
+            color = colors.accentGreen.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, colors.accentGreen.copy(alpha = 0.3f)),
             modifier = modifier
         ) {
             Row(
@@ -56,7 +60,7 @@ fun DownloadStatusIndicator(
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
                     contentDescription = "Скачан в кеш",
-                    tint = Color(0xFF1DB954),
+                    tint = colors.accentGreen,
                     modifier = Modifier.size(11.dp)
                 )
                 if (showText) {
@@ -65,7 +69,7 @@ fun DownloadStatusIndicator(
                         text = "В кеше",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1DB954)
+                        color = colors.accentGreen
                     )
                 }
             }

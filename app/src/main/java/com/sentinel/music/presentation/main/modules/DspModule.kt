@@ -1,6 +1,11 @@
 package com.sentinel.music.presentation.main.modules
 
 import androidx.media3.session.MediaController
+import com.sentinel.music.data.model.safeBoolean
+import com.sentinel.music.data.model.safeFloat
+import com.sentinel.music.data.model.safeInt
+import com.sentinel.music.data.model.safeJsonArray
+import com.sentinel.music.data.model.safeString
 import com.sentinel.music.data.remote.RemoteController
 import com.sentinel.music.data.session.SessionManager
 import com.sentinel.music.player.EqualizerManager
@@ -53,30 +58,33 @@ class DspModule(
      */
     fun applyInboundEqualizer(payload: com.google.gson.JsonObject?) {
         if (payload == null) return
-        if (payload.get("reset")?.asBoolean == true) {
+        if (payload.safeBoolean("reset") == true) {
             equalizerManager.resetToFlat()
             return
         }
-        if (payload.has("enabled") && !payload.get("enabled").isJsonNull) {
-            equalizerManager.setEnabled(payload.get("enabled").asBoolean)
+        payload.safeBoolean("enabled")?.let { enabled ->
+            equalizerManager.setEnabled(enabled)
         }
-        val preset = payload.get("preset")?.takeIf { !it.isJsonNull }?.asString
+        val preset = payload.safeString("preset")
         if (!preset.isNullOrBlank()) {
             equalizerManager.setPreset(preset)
         }
-        val bandIdx = payload.get("band_index")?.takeIf { !it.isJsonNull }?.asInt
-        val levelDb = payload.get("level_db")?.takeIf { !it.isJsonNull }?.asFloat
+        val bandIdx = payload.safeInt("band_index")
+        val levelDb = payload.safeFloat("level_db")
         if (bandIdx != null && levelDb != null) {
             equalizerManager.setBandLevel(bandIdx, levelDb)
         }
-        val bandsArr = payload.getAsJsonArray("bands")
+        val bandsArr = payload.safeJsonArray("bands")
         if (bandsArr != null) {
             for (i in 0 until bandsArr.size()) {
-                val lvl = runCatching { bandsArr[i].asFloat }.getOrNull() ?: continue
-                equalizerManager.setBandLevel(i, lvl)
+                val el = bandsArr[i]
+                if (!el.isJsonNull && el.isJsonPrimitive) {
+                    val lvl = runCatching { el.asFloat }.getOrNull() ?: continue
+                    equalizerManager.setBandLevel(i, lvl)
+                }
             }
         }
-        val bassBoost = payload.get("bass_boost")?.takeIf { !it.isJsonNull }?.asInt
+        val bassBoost = payload.safeInt("bass_boost")
         if (bassBoost != null) {
             equalizerManager.setBassBoost(bassBoost)
         }
@@ -87,9 +95,9 @@ class DspModule(
      */
     fun applyInboundLimiter(payload: com.google.gson.JsonObject?) {
         if (payload == null) return
-        val mode = payload.get("mode")?.takeIf { !it.isJsonNull }?.asString
-        val loudnessEnabled = payload.get("loudness_enabled")?.takeIf { !it.isJsonNull }?.asBoolean
-        val targetLufs = payload.get("target_lufs")?.takeIf { !it.isJsonNull }?.asFloat
+        val mode = payload.safeString("mode")
+        val loudnessEnabled = payload.safeBoolean("loudness_enabled")
+        val targetLufs = payload.safeFloat("target_lufs")
 
         if (loudnessEnabled != null) {
             sessionManager.isLoudnessNormalizationEnabled = loudnessEnabled

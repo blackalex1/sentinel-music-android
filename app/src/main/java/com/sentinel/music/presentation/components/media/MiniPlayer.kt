@@ -3,6 +3,7 @@ package com.sentinel.music.presentation.components.media
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -19,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.api.TrackDto
+import com.sentinel.music.ui.theme.SentinelTheme
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
@@ -62,12 +63,14 @@ fun MiniPlayer(
     val density = LocalDensity.current
     val swipeThreshold = with(density) { 50.dp.toPx() }
 
+    val c = SentinelTheme.colors
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .offset { IntOffset(animatedOffset.roundToInt(), 0) }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .pointerInput(track.id) {
                 detectHorizontalDragGestures(
                     onDragStart = { dragOffset = 0f },
@@ -87,8 +90,10 @@ fun MiniPlayer(
                 )
             }
             .clickable { onClick() },
-        color = Color(0xFF24202C),
-        tonalElevation = 6.dp
+        shape = RoundedCornerShape(14.dp),
+        color = c.bgElevated,
+        border = BorderStroke(1.dp, c.borderColor),
+        tonalElevation = 0.dp
     ) {
         Column {
             Row(
@@ -113,7 +118,7 @@ fun MiniPlayer(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        color = Color.White,
+                        color = c.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -124,13 +129,13 @@ fun MiniPlayer(
                             Icon(
                                 imageVector = Icons.Filled.Cast,
                                 contentDescription = null,
-                                tint = Color(0xFF1DB954),
+                                tint = c.accentGreen,
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "Играет на: $activeDeviceName",
-                                color = Color(0xFF1DB954),
+                                color = c.accentGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -140,7 +145,7 @@ fun MiniPlayer(
                     } else {
                         Text(
                             text = track.artist,
-                            color = Color.LightGray,
+                            color = c.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -154,7 +159,7 @@ fun MiniPlayer(
                         Icon(
                             imageVector = Icons.Filled.Cast,
                             contentDescription = "Устройства воспроизведения",
-                            tint = if (activeDeviceName != null) Color(0xFF1DB954) else Color(0xFFBB86FC),
+                            tint = if (activeDeviceName != null) c.accentGreen else c.primarySoft,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -168,7 +173,7 @@ fun MiniPlayer(
                     Icon(
                         imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         contentDescription = "Лайк",
-                        tint = if (isLiked) Color(0xFFFF3366) else Color.Gray.copy(alpha = if (track.isPreview) 0.3f else 1f),
+                        tint = if (isLiked) c.accentLike else c.textMuted.copy(alpha = if (track.isPreview) 0.3f else 1f),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -178,7 +183,7 @@ fun MiniPlayer(
                     Icon(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = "Play/Pause",
-                        tint = Color.White,
+                        tint = c.textPrimary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -200,6 +205,7 @@ private fun MiniPlayerProgressBar(
     fallbackProgressMs: Long,
     durationMs: Long
 ) {
+    val c = SentinelTheme.colors
     val liveProgressMs by (progressMsFlow?.collectAsState() ?: rememberUpdatedState(fallbackProgressMs))
     val progressFraction = if (durationMs > 0) {
         (liveProgressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -210,7 +216,7 @@ private fun MiniPlayerProgressBar(
         modifier = Modifier
             .fillMaxWidth()
             .height(2.dp),
-        color = Color(0xFF8A2BE2),
-        trackColor = Color(0x338A2BE2),
+        color = c.primary,
+        trackColor = c.primaryTint,
     )
 }

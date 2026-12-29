@@ -1,12 +1,23 @@
 package com.sentinel.music.presentation.main.components
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 import com.sentinel.music.data.api.MusicApiService
 import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.data.repository.OfflineManager
@@ -65,7 +76,22 @@ fun MainTabContent(
     val onDownloadTrackAction = remember(viewModel) { { track: TrackDto -> viewModel.downloadTrack(track) } }
     val onDeleteDownloadedAction = remember(viewModel) { { track: TrackDto -> viewModel.deleteDownloadedTrack(track) } }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val errorBannerMessage = state.errorMessage?.takeIf { it.isNotBlank() && state.selectedTab != MainTab.SETTINGS }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        if (errorBannerMessage != null) {
+            ConnectionErrorBanner(
+                message = errorBannerMessage,
+                serverUrl = serverUrl,
+                onRetry = { viewModel.retryConnection() },
+                onChangeServer = onLogout,
+                onDismiss = { viewModel.dismissError() }
+            )
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        saveableStateHolder.SaveableStateProvider(state.selectedTab) {
         when (state.selectedTab) {
             MainTab.HOME -> {
                 HomeScreen(
@@ -202,6 +228,7 @@ fun MainTabContent(
                     onAddToPlaylistClick = onSelectTrackForPlaylist,
                     onReplaceTrackClick = replaceAction,
                     onDownloadTrack = onDownloadTrackAction,
+                    onDownloadPlaylistTracks = { batchTracks -> viewModel.downloadTracksBatch(batchTracks) },
                     onDeleteDownloadedTrack = onDeleteDownloadedAction,
                     onDeleteFromServerClick = deleteFromServerAction,
                     onRefreshMetadataClick = refreshMetaAction
@@ -213,6 +240,94 @@ fun MainTabContent(
                     sessionManager = sessionManager,
                     onLogout = onLogout
                 )
+            }
+        }
+        }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionErrorBanner(
+    message: String,
+    serverUrl: String,
+    onRetry: () -> Unit,
+    onChangeServer: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = SentinelTheme.colors
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = c.bgCard,
+        border = BorderStroke(1.dp, c.accentRose.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.WifiOff,
+                    contentDescription = null,
+                    tint = c.accentRose,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Нет связи с сервером",
+                    color = c.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Скрыть",
+                        tint = c.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            if (serverUrl.isNotBlank()) {
+                Text(
+                    text = serverUrl,
+                    color = c.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = message,
+                color = c.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.primary,
+                        contentColor = c.textOnAccent
+                    )
+                ) {
+                    Text("Повторить", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onChangeServer,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier.height(34.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = c.textPrimary),
+                    border = BorderStroke(1.dp, c.borderColor)
+                ) {
+                    Text("Сменить адрес", fontSize = 12.sp)
+                }
             }
         }
     }

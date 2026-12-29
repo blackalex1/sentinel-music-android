@@ -13,6 +13,7 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.home.models.DEFAULT_HOME_MOODS
 import com.sentinel.music.presentation.home.models.HomeMoodItem
 import com.sentinel.music.presentation.main.MoodCountsSummary
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun MoodCollectionsSection(
@@ -24,6 +25,7 @@ fun MoodCollectionsSection(
     modifier: Modifier = Modifier
 ) {
     if (moods.size < 4) return
+    val c = SentinelTheme.colors
 
     val resolvedCounts = remember(moodCounts, allTracks, moods) {
         if (moodCounts != null) {
@@ -38,12 +40,12 @@ fun MoodCollectionsSection(
             text = "Коллекции настроений",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = c.textPrimary
         )
         Text(
             text = "Психоакустическая классификация фонотеки",
             fontSize = 12.sp,
-            color = Color.Gray,
+            color = c.textMuted,
             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
         )
 

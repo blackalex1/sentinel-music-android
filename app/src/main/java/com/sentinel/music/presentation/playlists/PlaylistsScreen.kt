@@ -58,6 +58,7 @@ fun PlaylistsScreen(
     onAddToPlaylistClick: ((TrackDto) -> Unit)? = null,
     onReplaceTrackClick: ((TrackDto) -> Unit)? = null,
     onDownloadTrack: ((TrackDto) -> Unit)? = null,
+    onDownloadPlaylistTracks: ((List<TrackDto>) -> Unit)? = null,
     onDeleteDownloadedTrack: ((TrackDto) -> Unit)? = null,
     onDeleteFromServerClick: ((TrackDto) -> Unit)? = null,
     onRefreshMetadataClick: ((TrackDto) -> Unit)? = null
@@ -68,6 +69,7 @@ fun PlaylistsScreen(
     var playlistToRename by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var renamePlaylistTitle by remember { mutableStateOf("") }
     var playlistToDelete by remember { mutableStateOf<PlaylistDto?>(null) }
+    val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
     val openRenameDialog: (Int, String) -> Unit = { id, currentTitle ->
         renamePlaylistTitle = currentTitle
         playlistToRename = id to currentTitle
@@ -93,19 +95,19 @@ fun PlaylistsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBackFromPlaylist) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад к плейлистам", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад к плейлистам", tint = colors.textPrimary)
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(details.safeTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Треков: ${details.tracks.size}", color = Color.Gray, fontSize = 12.sp)
+                    Text(details.safeTitle, color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Треков: ${details.tracks.size}", color = colors.textMuted, fontSize = 12.sp)
                 }
                 if (details.id > 0) {
                     IconButton(onClick = { openRenameDialog(details.id, details.safeTitle) }) {
                         Icon(
                             Icons.Filled.Edit,
                             contentDescription = "Переименовать плейлист",
-                            tint = Color.LightGray,
+                            tint = colors.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -116,35 +118,46 @@ fun PlaylistsScreen(
                             val first = details.tracks.first()
                             onTrackClick(first, details.tracks.drop(1))
                         },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF8A2BE2)),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.textOnAccent
+                        ),
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = colors.textOnAccent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Играть", color = Color.White, fontSize = 12.sp)
+                        Text("Играть", color = colors.textOnAccent, fontSize = 12.sp)
                     }
                 }
-                if (details.tracks.isNotEmpty() && onDownloadTrack != null) {
+                if (details.tracks.isNotEmpty() && (onDownloadPlaylistTracks != null || onDownloadTrack != null)) {
                     FilledTonalButton(
                         onClick = {
-                            details.tracks.forEach { track ->
-                                if (!downloadedTrackIds.contains(track.id)) {
-                                    onDownloadTrack(track)
+                            if (onDownloadPlaylistTracks != null) {
+                                onDownloadPlaylistTracks(details.tracks)
+                            } else {
+                                details.tracks.take(10).forEach { track ->
+                                    if (!downloadedTrackIds.contains(track.id)) {
+                                        onDownloadTrack?.invoke(track)
+                                    }
                                 }
                             }
                         },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x331DB954))
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.accentGreen.copy(alpha = 0.16f),
+                            contentColor = colors.accentGreen
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.accentGreen.copy(alpha = 0.35f))
                     ) {
-                        Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = Color(0xFF1DB954), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.CloudDownload, contentDescription = null, tint = colors.accentGreen, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("В кеш", color = Color(0xFF1DB954), fontSize = 12.sp)
+                        Text("В кеш", color = colors.accentGreen, fontSize = 12.sp)
                     }
                 }
             }
 
             if (details.tracks.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("В этом плейлисте пока нет треков", color = Color.Gray)
+                    Text("В этом плейлисте пока нет треков", color = colors.textMuted)
                 }
             } else {
                 val playlistListState = rememberLazyListState()
@@ -167,7 +180,7 @@ fun PlaylistsScreen(
                                 .fillMaxWidth()
                                 .then(
                                     if (isPlayingCurrent) {
-                                        Modifier.background(Color(0x228A2BE2), RoundedCornerShape(12.dp))
+                                        Modifier.background(colors.primaryTint, RoundedCornerShape(12.dp))
                                     } else {
                                         Modifier
                                     }
@@ -186,7 +199,8 @@ fun PlaylistsScreen(
                                 serverUrl = serverUrl,
                                 token = token,
                                 size = 46.dp,
-                                shapeRadius = 8.dp
+                                shapeRadius = 8.dp,
+                                customCoverUrl = track.coverUrl
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(
@@ -195,7 +209,7 @@ fun PlaylistsScreen(
                             ) {
                                 Text(
                                     track.safeTitle,
-                                    color = if (isPlayingCurrent) Color(0xFFBB86FC) else Color.White,
+                                    color = if (isPlayingCurrent) colors.primarySoft else colors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -205,7 +219,7 @@ fun PlaylistsScreen(
                                     Text(
                                         track.safeArtist,
                                         modifier = Modifier.weight(1f, fill = false),
-                                        color = Color.Gray,
+                                        color = colors.textMuted,
                                         fontSize = 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -228,7 +242,7 @@ fun PlaylistsScreen(
                                     Icon(
                                         Icons.Filled.RemoveCircleOutline,
                                         contentDescription = "Убрать из плейлиста",
-                                        tint = Color.Gray,
+                                        tint = colors.textMuted,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -246,7 +260,7 @@ fun PlaylistsScreen(
                                 onRefreshMetadataClick = onRefreshMetadataClick
                             )
                         }
-                        HorizontalDivider(color = Color(0xFF1E1E1E))
+                        HorizontalDivider(color = colors.borderSubtle)
                     }
                 }
                 }
@@ -269,20 +283,23 @@ fun PlaylistsScreen(
                     "Мои плейлисты",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = colors.textPrimary
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(onClick = onLoadPlaylists) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Обновить", tint = Color.LightGray)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Обновить", tint = colors.textSecondary)
                     }
                     FilledTonalButton(
                         onClick = { showCreateDialog = true },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFF8A2BE2))
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.textOnAccent
+                        )
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Filled.Add, contentDescription = null, tint = colors.textOnAccent)
                         Spacer(Modifier.width(4.dp))
-                        Text("Создать", color = Color.White)
+                        Text("Создать", color = colors.textOnAccent)
                     }
                 }
             }
@@ -290,7 +307,7 @@ fun PlaylistsScreen(
             if (errorMessage != null) {
                 Text(
                     text = errorMessage,
-                    color = Color(0xFFCF6679),
+                    color = colors.accentRose,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -298,11 +315,11 @@ fun PlaylistsScreen(
 
             if (isLoading && playlists.isEmpty() && smartPlaylists.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFF8A2BE2))
+                    CircularProgressIndicator(color = colors.primary)
                 }
             } else if (playlists.isEmpty() && smartPlaylists.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Нет созданных плейлистов", color = Color.Gray)
+                    Text("Нет созданных плейлистов", color = colors.textMuted)
                 }
             } else {
                 LazyColumn(
@@ -315,7 +332,7 @@ fun PlaylistsScreen(
                                 text = "Умные подборки",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFBB86FC),
+                                color = colors.primarySoft,
                                 modifier = Modifier.padding(vertical = 6.dp)
                             )
                         }
@@ -326,7 +343,9 @@ fun PlaylistsScreen(
                                     .padding(vertical = 4.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable { onOpenSmartPlaylist(sp) },
-                                color = Color(0xFF231D30)
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.bgCard,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderHighlight)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
@@ -336,13 +355,13 @@ fun PlaylistsScreen(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF3E295E)),
+                                            .background(colors.primaryTint),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Filled.AutoAwesome,
                                             contentDescription = null,
-                                            tint = Color(0xFFFFD54F),
+                                            tint = colors.accentAmber,
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
@@ -352,18 +371,18 @@ fun PlaylistsScreen(
                                             text = sp.safeTitle,
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
+                                            color = colors.textPrimary
                                         )
                                         Text(
                                             text = "${sp.tracks.size} треков",
                                             fontSize = 12.sp,
-                                            color = Color.LightGray
+                                            color = colors.textSecondary
                                         )
                                     }
                                     Icon(
                                         Icons.Filled.ChevronRight,
                                         contentDescription = null,
-                                        tint = Color.Gray
+                                        tint = colors.textMuted
                                     )
                                 }
                             }
@@ -378,7 +397,9 @@ fun PlaylistsScreen(
                                 .padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onOpenPlaylist(pl) },
-                            color = Color(0xFF1C1A22)
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.bgCard,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor)
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -388,13 +409,13 @@ fun PlaylistsScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF2E263A)),
+                                        .background(colors.bgWell),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = null,
-                                        tint = Color(0xFFBB86FC),
+                                        tint = colors.primarySoft,
                                         modifier = Modifier.size(26.dp)
                                     )
                                 }
@@ -406,12 +427,12 @@ fun PlaylistsScreen(
                                         text = pl.safeTitle,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
+                                        color = colors.textPrimary
                                     )
                                     Text(
                                         text = "${pl.trackCount} треков",
                                         fontSize = 13.sp,
-                                        color = Color.Gray
+                                        color = colors.textMuted
                                     )
                                 }
 
@@ -419,7 +440,7 @@ fun PlaylistsScreen(
                                     Icon(
                                         Icons.Filled.Edit,
                                         contentDescription = "Переименовать плейлист",
-                                        tint = Color.Gray,
+                                        tint = colors.textMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -428,7 +449,7 @@ fun PlaylistsScreen(
                                     Icon(
                                         Icons.Filled.DeleteOutline,
                                         contentDescription = "Удалить плейлист",
-                                        tint = Color.Gray,
+                                        tint = colors.textMuted,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -436,7 +457,7 @@ fun PlaylistsScreen(
                                 Icon(
                                     Icons.Filled.ChevronRight,
                                     contentDescription = null,
-                                    tint = Color.Gray
+                                    tint = colors.textMuted
                                 )
                             }
                         }
@@ -449,34 +470,55 @@ fun PlaylistsScreen(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Новый плейлист", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newPlaylistTitle,
                     onValueChange = { newPlaylistTitle = it },
-                    placeholder = { Text("Название плейлиста") },
+                    placeholder = { Text("Название плейлиста", color = colors.textDim) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.borderColor,
+                        focusedContainerColor = colors.bgWell,
+                        unfocusedContainerColor = colors.bgWell,
+                        cursorColor = colors.primary
+                    )
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    val title = newPlaylistTitle.trim()
-                    if (title.isNotBlank()) {
-                        onCreatePlaylist(title) { success, msg ->
-                            if (success) {
-                                newPlaylistTitle = ""
-                                showCreateDialog = false
+                Button(
+                    onClick = {
+                        val title = newPlaylistTitle.trim()
+                        if (title.isNotBlank()) {
+                            onCreatePlaylist(title) { success, msg ->
+                                if (success) {
+                                    newPlaylistTitle = ""
+                                    showCreateDialog = false
+                                }
+                                msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                             }
-                            msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                         }
-                    }
-                }) {
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.textOnAccent
+                    )
+                ) {
                     Text("Создать")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(
+                    onClick = { showCreateDialog = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textMuted)
+                ) {
                     Text("Отмена")
                 }
             }
@@ -487,35 +529,56 @@ fun PlaylistsScreen(
     if (pendingRename != null) {
         AlertDialog(
             onDismissRequest = { playlistToRename = null },
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Переименовать плейлист", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = renamePlaylistTitle,
                     onValueChange = { renamePlaylistTitle = it },
-                    placeholder = { Text("Новое название") },
+                    placeholder = { Text("Новое название", color = colors.textDim) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.borderColor,
+                        focusedContainerColor = colors.bgWell,
+                        unfocusedContainerColor = colors.bgWell,
+                        cursorColor = colors.primary
+                    )
                 )
             },
             confirmButton = {
-                Button(onClick = {
-                    val trimmed = renamePlaylistTitle.trim()
-                    if (trimmed.isNotBlank()) {
-                        onRenamePlaylist(pendingRename.first, trimmed) { success, msg ->
-                            if (success) {
-                                playlistToRename = null
+                Button(
+                    onClick = {
+                        val trimmed = renamePlaylistTitle.trim()
+                        if (trimmed.isNotBlank()) {
+                            onRenamePlaylist(pendingRename.first, trimmed) { success, msg ->
+                                if (success) {
+                                    playlistToRename = null
+                                }
+                                msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                             }
-                            msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                        } else {
+                            Toast.makeText(context, "Введите название плейлиста", Toast.LENGTH_SHORT).show()
                         }
-                    } else {
-                        Toast.makeText(context, "Введите название плейлиста", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.textOnAccent
+                    )
+                ) {
                     Text("Сохранить")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { playlistToRename = null }) {
+                TextButton(
+                    onClick = { playlistToRename = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textMuted)
+                ) {
                     Text("Отмена")
                 }
             }
@@ -526,6 +589,9 @@ fun PlaylistsScreen(
     if (pendingDelete != null) {
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
+            containerColor = colors.bgModal,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = { Text("Удалить плейлист?") },
             text = { Text("Плейлист «${pendingDelete.safeTitle}» будет удален. Треки из медиатеки не удаляются.") },
             confirmButton = {
@@ -535,13 +601,19 @@ fun PlaylistsScreen(
                         playlistToDelete = null
                         onDeletePlaylist(target)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFCF6679))
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentRose,
+                        contentColor = colors.textOnAccent
+                    )
                 ) {
-                    Text("Удалить", color = Color.Black)
+                    Text("Удалить")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { playlistToDelete = null }) {
+                TextButton(
+                    onClick = { playlistToDelete = null },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.textMuted)
+                ) {
                     Text("Отмена")
                 }
             }

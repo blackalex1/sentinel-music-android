@@ -22,10 +22,9 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.components.DownloadStatusIndicator
 import com.sentinel.music.presentation.components.media.TrackCover
 import com.sentinel.music.presentation.components.track.TrackActionDropdown
+import com.sentinel.music.ui.theme.SentinelTheme
 
-private val RECENT_ROW_ACTIVE_BG = Color(0x228A2BE2)
 private val RECENT_ROW_ACTIVE_SHAPE = RoundedCornerShape(12.dp)
-private val RECENT_ROW_ACTIVE_TITLE_COLOR = Color(0xFFBB86FC)
 
 /**
  * Строка отображения недавнего трека на главном экране.
@@ -49,12 +48,13 @@ fun RecentTrackRow(
     onRefreshMetadataClick: ((TrackDto) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .then(
                 if (isPlayingCurrent) {
-                    Modifier.background(RECENT_ROW_ACTIVE_BG, RECENT_ROW_ACTIVE_SHAPE)
+                    Modifier.background(c.primaryTint, RECENT_ROW_ACTIVE_SHAPE)
                 } else {
                     Modifier
                 }
@@ -68,7 +68,8 @@ fun RecentTrackRow(
             serverUrl = serverUrl,
             token = token,
             size = 48.dp,
-            shapeRadius = 8.dp
+            shapeRadius = 8.dp,
+            customCoverUrl = track.coverUrl
         )
 
             Spacer(Modifier.width(12.dp))
@@ -79,7 +80,7 @@ fun RecentTrackRow(
             ) {
                 Text(
                     text = track.safeTitle,
-                    color = if (isPlayingCurrent) RECENT_ROW_ACTIVE_TITLE_COLOR else Color.White,
+                    color = if (isPlayingCurrent) c.primarySoft else c.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -88,7 +89,7 @@ fun RecentTrackRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = track.safeArtist,
-                        color = Color.Gray,
+                        color = c.textMuted,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -99,7 +100,7 @@ fun RecentTrackRow(
                         Text(
                             "FLAC",
                             fontSize = 10.sp,
-                            color = Color(0xFF1DB954),
+                            color = c.accentGreen,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false
@@ -121,7 +122,7 @@ fun RecentTrackRow(
                 Icon(
                     imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                     contentDescription = "Лайк",
-                    tint = if (track.isLiked) Color(0xFFFF3366) else Color.Gray,
+                    tint = if (track.isLiked) c.accentLike else c.textMuted,
                     modifier = Modifier.size(22.dp)
                 )
             }

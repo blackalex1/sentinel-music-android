@@ -24,8 +24,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.presentation.main.SearchTab
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun TracksSearchBar(
@@ -39,6 +41,7 @@ fun TracksSearchBar(
     onCloseSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -66,7 +69,7 @@ fun TracksSearchBar(
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = "Фокус поиска",
-                        tint = if (searchQuery.isNotEmpty()) Color(0xFFD8B4FE) else Color.Gray
+                        tint = if (searchQuery.isNotEmpty()) c.primarySoft else c.textMuted
                     )
                 }
             },
@@ -78,11 +81,11 @@ fun TracksSearchBar(
                             focusRequester.requestFocus()
                             keyboardController?.show()
                         }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Очистить", tint = Color.LightGray)
+                            Icon(Icons.Filled.Close, contentDescription = "Очистить", tint = c.textSecondary)
                         }
                     }
                     IconButton(onClick = onCloseSearch) {
-                        Icon(Icons.Filled.ExpandLess, contentDescription = "Скрыть поиск", tint = Color.Gray)
+                        Icon(Icons.Filled.ExpandLess, contentDescription = "Скрыть поиск", tint = c.textMuted)
                     }
                 }
             },
@@ -93,10 +96,12 @@ fun TracksSearchBar(
                 .focusRequester(focusRequester)
                 .padding(top = 8.dp, bottom = 4.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFF8A2BE2),
-                unfocusedBorderColor = Color(0xFF333333),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
+                focusedBorderColor = c.primary,
+                unfocusedBorderColor = c.borderColor,
+                focusedContainerColor = c.bgWell,
+                unfocusedContainerColor = c.bgWell,
+                focusedTextColor = c.textPrimary,
+                unfocusedTextColor = c.textPrimary
             )
         )
 
@@ -105,7 +110,8 @@ fun TracksSearchBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .background(Color(0xFF1E1A26), RoundedCornerShape(12.dp))
+                .background(c.bgCard, RoundedCornerShape(12.dp))
+                .border(1.dp, c.borderColor, RoundedCornerShape(12.dp))
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -113,7 +119,7 @@ fun TracksSearchBar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (searchTab == SearchTab.LIBRARY) Color(0xFF8A2BE2) else Color.Transparent)
+                    .background(if (searchTab == SearchTab.LIBRARY) c.primary else Color.Transparent)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSearchTabChange(SearchTab.LIBRARY)
@@ -125,13 +131,13 @@ fun TracksSearchBar(
                     Icon(
                         Icons.Filled.LibraryMusic,
                         contentDescription = null,
-                        tint = if (searchTab == SearchTab.LIBRARY) Color.White else Color.Gray,
+                        tint = if (searchTab == SearchTab.LIBRARY) c.textOnAccent else c.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "В медиатеке",
-                        color = if (searchTab == SearchTab.LIBRARY) Color.White else Color.LightGray,
+                        color = if (searchTab == SearchTab.LIBRARY) c.textOnAccent else c.textSecondary,
                         fontWeight = if (searchTab == SearchTab.LIBRARY) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.sp
                     )
@@ -142,7 +148,7 @@ fun TracksSearchBar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (searchTab == SearchTab.NEW_TRACKS) Color(0xFF8A2BE2) else Color.Transparent)
+                    .background(if (searchTab == SearchTab.NEW_TRACKS) c.primary else Color.Transparent)
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         onSearchTabChange(SearchTab.NEW_TRACKS)
@@ -154,13 +160,13 @@ fun TracksSearchBar(
                     Icon(
                         Icons.Filled.TravelExplore,
                         contentDescription = null,
-                        tint = if (searchTab == SearchTab.NEW_TRACKS) Color.White else Color.Gray,
+                        tint = if (searchTab == SearchTab.NEW_TRACKS) c.textOnAccent else c.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Новые треки",
-                        color = if (searchTab == SearchTab.NEW_TRACKS) Color.White else Color.LightGray,
+                        color = if (searchTab == SearchTab.NEW_TRACKS) c.textOnAccent else c.textSecondary,
                         fontWeight = if (searchTab == SearchTab.NEW_TRACKS) FontWeight.Bold else FontWeight.Medium,
                         fontSize = 13.sp
                     )
@@ -176,8 +182,8 @@ fun TracksSearchBar(
                     .fillMaxWidth()
                     .height(2.dp)
                     .padding(vertical = 1.dp),
-                color = Color(0xFF8A2BE2),
-                trackColor = Color(0x338A2BE2)
+                color = c.primary,
+                trackColor = c.primaryTint
             )
         } else {
             Spacer(Modifier.height(2.dp))

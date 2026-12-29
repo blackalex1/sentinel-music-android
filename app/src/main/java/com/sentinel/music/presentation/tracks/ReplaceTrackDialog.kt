@@ -65,7 +65,7 @@ fun ReplaceTrackDialog(
                 val list = res["candidates"] as? List<Map<String, Any?>> ?: emptyList()
                 rawCandidates = list
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("ReplaceTrackDialog", "Operation failed: ${e.message}")
                 errorMessage = e.localizedMessage ?: "Сбой загрузки кандидатов"
             } finally {
                 isLoading = false
@@ -97,7 +97,7 @@ fun ReplaceTrackDialog(
                     onDismiss()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("ReplaceTrackDialog", "Operation failed: ${e.message}")
                 var errorMsg = e.localizedMessage
                 if (e is retrofit2.HttpException) {
                     try {
@@ -140,12 +140,15 @@ fun ReplaceTrackDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val colors = com.sentinel.music.ui.theme.SentinelTheme.colors
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .fillMaxHeight(0.85f),
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF1A1724)
+            color = colors.bgModal,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor)
         ) {
             Column(
                 modifier = Modifier
@@ -163,20 +166,20 @@ fun ReplaceTrackDialog(
                             text = "Не та версия / Заменить",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = colors.textPrimary
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = "Текущий: ${track.artist} — ${track.title}",
                             fontSize = 12.sp,
-                            color = Color(0xFF94A3B8),
+                            color = colors.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Закрыть", tint = Color.LightGray)
+                        Icon(Icons.Filled.Close, contentDescription = "Закрыть", tint = colors.textMuted)
                     }
                 }
 
@@ -218,16 +221,21 @@ fun ReplaceTrackDialog(
                             },
                             label = { Text(label, fontSize = 12.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Color(0xFF8A2BE2),
-                                selectedLabelColor = Color.White,
-                                containerColor = Color(0xFF24202C),
-                                labelColor = Color.LightGray
+                                selectedContainerColor = colors.primary,
+                                selectedLabelColor = colors.textOnAccent,
+                                containerColor = colors.bgCard,
+                                labelColor = colors.textSecondary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                borderColor = if (isSelected) colors.primary else colors.borderColor,
+                                enabled = true,
+                                selected = isSelected
                             )
                         )
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF2B2638))
+                HorizontalDivider(color = colors.borderSubtle)
 
                 Spacer(Modifier.height(8.dp))
 
@@ -240,11 +248,11 @@ fun ReplaceTrackDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color(0xFF8A2BE2), strokeWidth = 3.dp)
+                            CircularProgressIndicator(color = colors.primary, strokeWidth = 3.dp)
                             Spacer(Modifier.height(14.dp))
                             Text(
                                 text = "Поиск альтернативных версий через плагины сервера...",
-                                color = Color.LightGray,
+                                color = colors.textSecondary,
                                 fontSize = 13.sp
                             )
                         }
@@ -257,9 +265,15 @@ fun ReplaceTrackDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(errorMessage!!, color = Color(0xFFFF5252), fontSize = 13.sp)
+                            Text(errorMessage!!, color = colors.accentRose, fontSize = 13.sp)
                             Spacer(Modifier.height(10.dp))
-                            Button(onClick = { loadCandidates() }) {
+                            Button(
+                                onClick = { loadCandidates() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.primary,
+                                    contentColor = colors.textOnAccent
+                                )
+                            ) {
                                 Text("Повторить поиск")
                             }
                         }
@@ -277,7 +291,7 @@ fun ReplaceTrackDialog(
                             } else {
                                 "По выбранному фильтру альтернативных версий не найдено."
                             },
-                            color = Color.Gray,
+                            color = colors.textMuted,
                             fontSize = 13.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -316,10 +330,10 @@ fun ReplaceTrackDialog(
                                 else -> "Оригинал"
                             }
                             val vBadgeColor = when {
-                                isExplicit -> Color(0xFFFF5252)
-                                cFormat == "FLAC" || vType.contains("flac") -> Color(0xFF1DB954)
-                                vType.contains("remix") || vType.contains("slowed") -> Color(0xFFE040FB)
-                                else -> Color(0xFF8A2BE2)
+                                isExplicit -> colors.accentRose
+                                cFormat == "FLAC" || vType.contains("flac") -> colors.accentGreen
+                                vType.contains("remix") || vType.contains("slowed") -> colors.primarySoft
+                                else -> colors.primary
                             }
 
                             val canPreview = cand["can_preview"] as? Boolean ?: true
@@ -329,7 +343,8 @@ fun ReplaceTrackDialog(
                             // Карточка версии-кандидата
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF221E2C),
+                                color = colors.bgCard,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderColor),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -341,14 +356,14 @@ fun ReplaceTrackDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Surface(
-                                            color = Color(0xFF332B40),
+                                            color = colors.primaryTint,
                                             shape = RoundedCornerShape(4.dp)
                                         ) {
                                             Text(
                                                 text = cSource,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFFD8B4FE),
+                                                color = colors.primarySoft,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -367,13 +382,13 @@ fun ReplaceTrackDialog(
                                         }
 
                                         Surface(
-                                            color = Color(0xFF2E2A38),
+                                            color = colors.bgWell,
                                             shape = RoundedCornerShape(4.dp)
                                         ) {
                                             Text(
                                                 text = "$cFormat $cBitrateStr".trim(),
                                                 fontSize = 10.sp,
-                                                color = Color.LightGray,
+                                                color = colors.textSecondary,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -384,7 +399,7 @@ fun ReplaceTrackDialog(
                                     // 2. Название и исполнитель
                                     Text(
                                         text = cTitle,
-                                        color = Color.White,
+                                        color = colors.textPrimary,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -392,7 +407,7 @@ fun ReplaceTrackDialog(
                                     )
                                     Text(
                                         text = cArtist,
-                                        color = Color.Gray,
+                                        color = colors.textMuted,
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -413,7 +428,11 @@ fun ReplaceTrackDialog(
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                                 modifier = Modifier.height(34.dp),
                                                 colors = ButtonDefaults.outlinedButtonColors(
-                                                    contentColor = if (isPlayingThis) Color(0xFFD8B4FE) else Color.White
+                                                    contentColor = if (isPlayingThis) colors.primarySoft else colors.textPrimary
+                                                ),
+                                                border = androidx.compose.foundation.BorderStroke(
+                                                    1.dp,
+                                                    if (isPlayingThis) colors.borderHighlight else colors.borderColor
                                                 )
                                             ) {
                                                 Icon(
@@ -435,13 +454,14 @@ fun ReplaceTrackDialog(
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                                             modifier = Modifier.height(34.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color(0xFF8A2BE2)
+                                                containerColor = colors.primary,
+                                                contentColor = colors.textOnAccent
                                             )
                                         ) {
                                             if (isReplacingThis) {
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(16.dp),
-                                                    color = Color.White,
+                                                    color = colors.textOnAccent,
                                                     strokeWidth = 2.dp
                                                 )
                                                 Spacer(Modifier.width(6.dp))

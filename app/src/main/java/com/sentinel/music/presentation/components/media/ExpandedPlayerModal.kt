@@ -26,6 +26,8 @@ import com.sentinel.music.domain.models.LyricLine
 import com.sentinel.music.player.EqualizerState
 import com.sentinel.music.presentation.components.lyrics.LyricsWidget
 import com.sentinel.music.presentation.main.PlaybackRepeatMode
+import com.sentinel.music.ui.theme.SentinelTheme
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun ExpandedPlayerModal(
@@ -34,6 +36,7 @@ fun ExpandedPlayerModal(
     isLiked: Boolean,
     isDisliked: Boolean,
     currentProgressMs: Long,
+    progressMsFlow: StateFlow<Long>? = null,
     durationMs: Long,
     lyrics: List<LyricLine>,
     serverUrl: String,
@@ -74,8 +77,9 @@ fun ExpandedPlayerModal(
 ) {
     if (track == null) return
 
+    val c = SentinelTheme.colors
     val haptic = LocalHapticFeedback.current
-    var showLyrics by remember(track.id, initialShowLyrics) { mutableStateOf(initialShowLyrics) }
+    var showLyrics by remember(initialShowLyrics) { mutableStateOf(initialShowLyrics) }
     var showLoudnessDialog by remember { mutableStateOf(false) }
 
     BackHandler {
@@ -84,7 +88,7 @@ fun ExpandedPlayerModal(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF121016)
+        color = c.bgMain
     ) {
         Column(
             modifier = Modifier
@@ -92,9 +96,9 @@ fun ExpandedPlayerModal(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0xFF2B183E),
-                            Color(0xFF16121D),
-                            Color(0xFF0E0C12)
+                            c.expandedTop,
+                            c.expandedMid,
+                            c.expandedBottom
                         )
                     )
                 )
@@ -131,6 +135,7 @@ fun ExpandedPlayerModal(
                         LyricsWidget(
                             lyrics = lyrics,
                             currentProgressMs = currentProgressMs,
+                            progressMsFlow = progressMsFlow,
                             isPlaying = isPlaying,
                             onLineClick = onSeek
                         )
@@ -164,7 +169,7 @@ fun ExpandedPlayerModal(
                     Icon(
                         imageVector = if (isDisliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
                         contentDescription = "Не нравится",
-                        tint = if (isDisliked) Color(0xFFFF5252) else Color.Gray,
+                        tint = if (isDisliked) c.accentRose else c.textMuted,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -173,7 +178,7 @@ fun ExpandedPlayerModal(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Добавить в плейлист",
-                        tint = Color.LightGray,
+                        tint = c.textSecondary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -184,7 +189,7 @@ fun ExpandedPlayerModal(
                         Icon(
                             imageVector = Icons.Filled.FindReplace,
                             contentDescription = "Не тот трек / Заменить версию",
-                            tint = Color.LightGray,
+                            tint = c.textSecondary,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -200,7 +205,7 @@ fun ExpandedPlayerModal(
                     Icon(
                         imageVector = Icons.Filled.Tune,
                         contentDescription = "Настройки звука: громкость LUFS и эквалайзер",
-                        tint = if (isLoudnessNormalizationEnabled || equalizerState.isEnabled) Color(0xFF8A2BE2) else Color.Gray,
+                        tint = if (isLoudnessNormalizationEnabled || equalizerState.isEnabled) c.primary else c.textMuted,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -214,7 +219,7 @@ fun ExpandedPlayerModal(
                     Icon(
                         imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                         contentDescription = "Нравится",
-                        tint = if (isLiked) Color(0xFFFF3366) else Color.Gray,
+                        tint = if (isLiked) c.accentLike else c.textMuted,
                         modifier = Modifier.size(26.dp)
                     )
                 }
@@ -225,6 +230,7 @@ fun ExpandedPlayerModal(
             // 4. Плавный прогресс-бар с промоткой
             SmoothProgressBar(
                 baseProgressMs = currentProgressMs,
+                progressMsFlow = progressMsFlow,
                 durationMs = durationMs,
                 isPlaying = isPlaying,
                 onSeek = onSeek

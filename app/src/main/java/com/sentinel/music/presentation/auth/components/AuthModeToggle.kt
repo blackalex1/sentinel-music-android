@@ -1,6 +1,6 @@
 ﻿package com.sentinel.music.presentation.auth.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -8,10 +8,10 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun AuthModeToggle(
@@ -19,23 +19,28 @@ fun AuthModeToggle(
     onModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val c = SentinelTheme.colors
     TabRow(
         selectedTabIndex = if (isRegisterMode) 1 else 0,
-        containerColor = Color(0xFF1B1B26),
-        contentColor = Color.White,
+        containerColor = c.bgWell,
+        contentColor = c.textPrimary,
+        divider = {},
         indicator = { tabPositions ->
             TabRowDefaults.SecondaryIndicator(
                 Modifier.tabIndicatorOffset(tabPositions[if (isRegisterMode) 1 else 0]),
-                color = Color(0xFF8A2BE2)
+                color = c.primary
             )
         },
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, c.borderColor, RoundedCornerShape(12.dp))
     ) {
         Tab(
             selected = !isRegisterMode,
             onClick = { onModeChange(false) },
+            selectedContentColor = c.primarySoft,
+            unselectedContentColor = c.textMuted,
             text = {
                 Text(
                     text = "Вход",
@@ -47,6 +52,8 @@ fun AuthModeToggle(
         Tab(
             selected = isRegisterMode,
             onClick = { onModeChange(true) },
+            selectedContentColor = c.primarySoft,
+            unselectedContentColor = c.textMuted,
             text = {
                 Text(
                     text = "Регистрация",

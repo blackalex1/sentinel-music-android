@@ -18,22 +18,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.res.painterResource
 import com.sentinel.music.R
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @Composable
 fun AuthHeader(modifier: Modifier = Modifier) {
+    val c = SentinelTheme.colors
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxWidth()
     ) {
         Image(
             painter = painterResource(id = R.drawable.ic_mascot_dj),
-            contentDescription = "DJ Bugdroid Mascot",
+            contentDescription = "Sentinel Music Logo",
             modifier = Modifier
                 .size(92.dp)
                 .clip(RoundedCornerShape(22.dp))
+                .border(1.dp, c.borderColor, RoundedCornerShape(22.dp))
         )
 
         Spacer(Modifier.height(16.dp))
@@ -42,13 +46,13 @@ fun AuthHeader(modifier: Modifier = Modifier) {
             text = "Sentinel Music",
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = c.textPrimary
         )
 
         Text(
             text = "Домашняя музыкальная экосистема",
             fontSize = 14.sp,
-            color = Color.LightGray
+            color = c.textSecondary
         )
     }
 }

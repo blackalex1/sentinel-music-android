@@ -80,7 +80,7 @@ class LyricsRepository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("LyricsRepository", "Ошибка загрузки текста трека $trackId: ${e.message}")
         }
 
         emptyList()

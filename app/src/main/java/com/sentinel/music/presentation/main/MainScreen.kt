@@ -33,7 +33,7 @@ fun MainScreen(
     val serverUrl = sessionManager.serverUrl
     val token = sessionManager.token ?: ""
     val appContext = LocalContext.current.applicationContext
-    val sessionKey = "${serverUrl}|${sessionManager.username ?: ""}|${token.hashCode()}"
+    val sessionKey = "${serverUrl}|${token.hashCode()}"
 
     val viewModel: MainViewModel = viewModel(
         key = sessionKey,
@@ -92,6 +92,7 @@ fun MainScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent,
             topBar = {
                 MainTopAppBar(
                     selectedTab = state.selectedTab,

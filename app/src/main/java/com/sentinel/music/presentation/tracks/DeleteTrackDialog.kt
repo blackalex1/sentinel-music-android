@@ -8,10 +8,11 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.sentinel.music.ui.theme.SentinelTheme
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -37,9 +38,12 @@ fun DeleteTrackDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val colors = SentinelTheme.colors
+
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF1E1A26),
+            color = colors.bgModal,
+            border = BorderStroke(1.dp, colors.borderColor),
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .wrapContentHeight()
@@ -57,13 +61,13 @@ fun DeleteTrackDialog(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .background(Color(0x33FF5252), RoundedCornerShape(10.dp)),
+                            .background(colors.accentRose.copy(alpha = 0.16f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.DeleteForever,
                             contentDescription = null,
-                            tint = Color(0xFFFF5252),
+                            tint = colors.accentRose,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -71,7 +75,7 @@ fun DeleteTrackDialog(
                         text = "Удалить с сервера",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = colors.textPrimary
                     )
                 }
 
@@ -80,7 +84,7 @@ fun DeleteTrackDialog(
                 Text(
                     text = "Вы уверены, что хотите удалить этот трек из фонотеки сервера?",
                     fontSize = 14.sp,
-                    color = Color.LightGray,
+                    color = colors.textSecondary,
                     lineHeight = 20.sp
                 )
 
@@ -89,7 +93,8 @@ fun DeleteTrackDialog(
                 // Карточка трека
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFF282334),
+                    color = colors.bgCard,
+                    border = BorderStroke(1.dp, colors.borderColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -103,13 +108,14 @@ fun DeleteTrackDialog(
                             serverUrl = serverUrl,
                             token = token,
                             size = 46.dp,
-                            shapeRadius = 8.dp
+                            shapeRadius = 8.dp,
+                            customCoverUrl = track.coverUrl
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
-                                color = Color.White,
+                                color = colors.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -118,7 +124,7 @@ fun DeleteTrackDialog(
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = track.artist,
-                                color = Color.Gray,
+                                color = colors.textMuted,
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -138,9 +144,9 @@ fun DeleteTrackDialog(
                         checked = deleteFileOnDisk,
                         onCheckedChange = { deleteFileOnDisk = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Color(0xFFFF5252),
-                            uncheckedColor = Color.Gray,
-                            checkmarkColor = Color.White
+                            checkedColor = colors.accentRose,
+                            uncheckedColor = colors.textMuted,
+                            checkmarkColor = colors.textOnAccent
                         )
                     )
                     Spacer(Modifier.width(4.dp))
@@ -149,13 +155,13 @@ fun DeleteTrackDialog(
                             text = "Удалить аудиофайл с диска",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White
+                            color = colors.textPrimary
                         )
                         Text(
                             text = if (deleteFileOnDisk) "Файл трека и текст (.lrc) будут стёрты с сервера"
                             else "Запись будет удалена только из базы данных",
                             fontSize = 11.sp,
-                            color = Color.Gray
+                            color = colors.textMuted
                         )
                     }
                 }
@@ -172,14 +178,14 @@ fun DeleteTrackDialog(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Отмена", color = Color.LightGray, fontSize = 14.sp)
+                        Text("Отмена", color = colors.textMuted, fontSize = 14.sp)
                     }
                     Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = { onConfirmDelete(deleteFileOnDisk) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFFF5252),
-                            contentColor = Color.White
+                            containerColor = colors.accentRose,
+                            contentColor = colors.textOnAccent
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {

@@ -121,8 +121,11 @@ fun TracksScreen(
 
     LaunchedEffect(isSearchVisible) {
         if (isSearchVisible) {
-            focusRequester.requestFocus()
-            keyboardController?.show()
+            kotlinx.coroutines.delay(60)
+            runCatching {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
         }
     }
 
@@ -193,14 +196,14 @@ fun TracksScreen(
         list
     }
 
-    // Скролл к началу при изменении запроса или фильтра
-    LaunchedEffect(searchQuery, searchResults, selectedFilter) {
+    // Скролл к началу при изменении запроса или фильтра (без скачков при приходе searchResults)
+    LaunchedEffect(searchQuery, selectedFilter) {
         if (filteredTracks.isNotEmpty()) {
             listState.scrollToItem(0)
         }
     }
 
-    LaunchedEffect(searchQuery, filteredCandidates, selectedCandidateFilter) {
+    LaunchedEffect(searchQuery, selectedCandidateFilter) {
         if (filteredCandidates.isNotEmpty()) {
             candidateListState.scrollToItem(0)
         }

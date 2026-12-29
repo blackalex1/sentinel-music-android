@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.ui.theme.SentinelTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,10 +36,11 @@ fun QueueBottomSheet(
     onClearQueue: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val c = SentinelTheme.colors
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1A26),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Color.Gray) }
+        containerColor = c.bgModal,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = c.textMuted) }
     ) {
         Column(
             modifier = Modifier
@@ -60,7 +62,7 @@ fun QueueBottomSheet(
                     Icon(
                         Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = null,
-                        tint = Color(0xFFBB86FC),
+                        tint = c.primarySoft,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -68,7 +70,7 @@ fun QueueBottomSheet(
                         text = "Очередь воспроизведения",
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = c.textPrimary,
                         maxLines = 1
                     )
                 }
@@ -81,13 +83,13 @@ fun QueueBottomSheet(
                         Icon(
                             Icons.Filled.ClearAll,
                             contentDescription = null,
-                            tint = Color.Gray,
+                            tint = c.textMuted,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = "Очистить",
-                            color = Color.Gray,
+                            color = c.textMuted,
                             fontSize = 13.sp,
                             maxLines = 1
                         )
@@ -104,7 +106,7 @@ fun QueueBottomSheet(
                 ) {
                     Text(
                         text = "Очередь пуста.\nСледующие треки будут подбираться из Потока или фонотеки.",
-                        color = Color.Gray,
+                        color = c.textMuted,
                         fontSize = 14.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -144,7 +146,7 @@ fun QueueBottomSheet(
                             ) {
                                 Text(
                                     text = track.title,
-                                    color = Color.White,
+                                    color = c.textPrimary,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -154,7 +156,7 @@ fun QueueBottomSheet(
                                     Text(
                                         text = track.artist,
                                         modifier = Modifier.weight(1f, fill = false),
-                                        color = Color.Gray,
+                                        color = c.textMuted,
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -174,12 +176,12 @@ fun QueueBottomSheet(
                                 Icon(
                                     Icons.Filled.Close,
                                     contentDescription = "Удалить из очереди",
-                                    tint = Color.Gray,
+                                    tint = c.textMuted,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        HorizontalDivider(color = Color(0xFF282432))
+                        HorizontalDivider(color = c.borderSubtle)
                     }
                 }
             }

@@ -54,7 +54,7 @@ class ReactionsModule(
                     )
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("ReactionsModule", "Ошибка toggleLike: ${e.message}")
             }
         }
     }
@@ -83,7 +83,7 @@ class ReactionsModule(
                     onPlayNext()
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("ReactionsModule", "Ошибка toggleDislike: ${e.message}")
             }
         }
     }

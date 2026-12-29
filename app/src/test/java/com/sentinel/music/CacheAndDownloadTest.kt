@@ -4,7 +4,10 @@ import com.sentinel.music.data.model.TrackDto
 import com.sentinel.music.presentation.main.MainUiState
 import com.sentinel.music.presentation.main.TrackFilterMode
 import com.sentinel.music.presentation.navigation.MainTab
+import com.sentinel.music.ui.theme.SentinelThemeId
+import com.sentinel.music.ui.theme.colorsForTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,5 +82,25 @@ class CacheAndDownloadTest {
             val progress = if (total > 0) (i.toFloat() / total.toFloat()) else 0f
             assertTrue(progress in 0f..1f)
         }
+    }
+
+    @Test
+    fun testSentinelThemesMatchWebIdsAndPalettes() {
+        assertEquals(4, SentinelThemeId.entries.size)
+        assertEquals(SentinelThemeId.OBSIDIAN_GLASS, SentinelThemeId.fromId("obsidian-glass"))
+        assertEquals(SentinelThemeId.CYBERPUNK_DARK, SentinelThemeId.fromId("cyberpunk-dark"))
+        assertEquals(SentinelThemeId.MINIMAL_BLUEPRINT, SentinelThemeId.fromId("minimal-blueprint"))
+        assertEquals(SentinelThemeId.LIGHT_CLEAN, SentinelThemeId.fromId("light-clean"))
+        assertEquals(SentinelThemeId.OBSIDIAN_GLASS, SentinelThemeId.fromId("nonexistent-theme"))
+
+        assertTrue(SentinelThemeId.OBSIDIAN_GLASS.isDark)
+        assertTrue(SentinelThemeId.CYBERPUNK_DARK.isDark)
+        assertTrue(SentinelThemeId.MINIMAL_BLUEPRINT.isDark)
+        assertFalse(SentinelThemeId.LIGHT_CLEAN.isDark)
+
+        val obsidian = colorsForTheme(SentinelThemeId.OBSIDIAN_GLASS)
+        val light = colorsForTheme(SentinelThemeId.LIGHT_CLEAN)
+        assertNotEquals(obsidian.bgMain, light.bgMain)
+        assertNotEquals(obsidian.textPrimary, light.textPrimary)
     }
 }

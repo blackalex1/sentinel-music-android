@@ -128,7 +128,11 @@ class RemoteModule(
             (current.isPlaying || controller?.isPlaying == true) &&
             localTrack != null
 
-        controller?.pause()
+        // Останавливаем только локальный ExoPlayer на телефоне без отправки PAUSE на новое или прежнее удалённое устройство
+        controller?.sendCustomCommand(
+            SessionCommand(MusicService.ACTION_PAUSE_LOCAL, Bundle.EMPTY),
+            Bundle.EMPTY
+        )
 
         // Синхронизируем эквалайзер и лимитер с выбранного устройства
         device.equalizer?.let { eq ->
@@ -296,6 +300,8 @@ class RemoteModule(
                 putLong("DURATION_MS", dur)
                 putString("DEVICE_ID", dev.id)
                 putString("DEVICE_NAME", devName)
+                putString("REPEAT_MODE", dev.safeRepeatMode)
+                putBoolean("IS_SHUFFLE", dev.safeIsShuffle)
             }
             controller.sendCustomCommand(
                 SessionCommand(MusicService.ACTION_SYNC_REMOTE_STATE, Bundle.EMPTY),

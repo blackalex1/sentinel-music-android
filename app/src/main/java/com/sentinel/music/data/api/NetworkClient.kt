@@ -56,12 +56,20 @@ class AuthInterceptor(private val sessionManager: SessionManager) : Interceptor 
 
         val response = chain.proceed(builder.build())
         val path = original.url.encodedPath
-        val isAuthEndpoint = path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register")
+        val isAuthEndpoint = isAuthPath(path)
         if (response.code == 401 && !isAuthEndpoint && sessionManager.isLoggedIn) {
             NetworkClient.notifyUnauthorized()
         }
         return response
     }
+}
+
+private fun isAuthPath(encodedPath: String): Boolean {
+    val clean = encodedPath.trimEnd('/')
+    return clean == "/api/auth/login" ||
+        clean == "/api/auth/register" ||
+        clean.endsWith("/api/auth/login") ||
+        clean.endsWith("/api/auth/register")
 }
 
 object NetworkClient {
@@ -288,9 +296,19 @@ object NetworkClient {
                     return
                 } catch (sysError: CertificateException) {
                     val leaf = chain?.firstOrNull() ?: throw sysError
+                    // Проверяем срок действия сертификата даже при TOFU-пиннинге (не принимаем просроченные сертификаты)
+                    try {
+                        leaf.checkValidity()
+                    } catch (validityErr: CertificateException) {
+                        throw validityErr
+                    }
                     val parsedBound = boundSession?.serverUrlProvider?.invoke()?.toHttpUrlOrNull()
                     val host = normalizeHost(hostHint ?: parsedBound?.host.orEmpty())
-                    val port = if (portHint > 0) portHint else (parsedBound?.port ?: 443)
+                    val port = if (portHint > 0) {
+                        portHint
+                    } else {
+                        parsedBound?.port?.takeIf { it > 0 } ?: 443
+                    }
                     if (host.isBlank()) throw sysError
 
                     val sha256 = computeSha256Hex(leaf)
@@ -331,7 +349,7 @@ object NetworkClient {
                 }
                 val response = chain.proceed(req)
                 val path = original.url.encodedPath
-                val isAuthEndpoint = path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register")
+                val isAuthEndpoint = isAuthPath(path)
                 if (response.code == 401 && !isAuthEndpoint &&
                     session?.isLoggedInProvider?.invoke() == true &&
                     !serverUrl.isNullOrBlank() && isSameServerOrigin(original.url, serverUrl)
@@ -341,36 +359,51 @@ object NetworkClient {
                 response
             }
             .hostnameVerifier { hostname, session ->
-                if (HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)) {
-                    true
-                } else if (isLocalOrPrivateHost(hostname)) {
-                    // Для LAN-хоста требуется явный подтвержденный TOFU SHA-256 пин сертификата
-                    val peerCert = session.peerCertificates?.firstOrNull() as? X509Certificate ?: return@hostnameVerifier false
-                    val sha256 = computeSha256Hex(peerCert)
-                    val matched = isPinTrusted(normalizeHost(hostname), session.peerPort, sha256)
-                    if (!matched) {
-                        recordRejectedCert(hostname, session.peerPort, peerCert)
-                    }
-                    matched
-                } else {
-                    false
-                }
+                verifyHostnameOrPin(hostname, session)
             }
             .build()
     }
 
+    internal fun verifyHostnameOrPin(
+        hostname: String,
+        session: javax.net.ssl.SSLSession,
+        defaultVerify: (String, javax.net.ssl.SSLSession) -> Boolean = { h, s ->
+            HttpsURLConnection.getDefaultHostnameVerifier().verify(h, s)
+        }
+    ): Boolean {
+        if (defaultVerify(hostname, session)) {
+            return true
+        }
+        // Не привязываемся к конкретной подсети или TLD: допускаем несовпадение SAN
+        // строго при наличии явно подтвержденного пользователем SHA-256 пина для host:port.
+        val peerCert = session.peerCertificates?.firstOrNull() as? X509Certificate ?: return false
+        if (runCatching { peerCert.checkValidity() }.isFailure) {
+            return false
+        }
+        val parsedBound = boundSession?.serverUrlProvider?.invoke()?.toHttpUrlOrNull()
+        val resolvedPort = if (session.peerPort > 0) {
+            session.peerPort
+        } else {
+            parsedBound?.port?.takeIf { it > 0 } ?: 443
+        }
+        val sha256 = computeSha256Hex(peerCert)
+        val matched = isPinTrusted(normalizeHost(hostname), resolvedPort, sha256)
+        if (!matched) {
+            recordRejectedCert(hostname, resolvedPort, peerCert)
+        }
+        return matched
+    }
+
     fun createApiService(sessionManager: SessionManager): MusicApiService {
         init(sessionManager)
-        val okHttpClient = sharedOkHttpClient.newBuilder()
-            .addInterceptor(AuthInterceptor(sessionManager))
-            .build()
-
-        val rawUrl = sessionManager.serverUrl
-        val baseUrl = if (rawUrl.endsWith("/")) rawUrl else "$rawUrl/"
+        val rawUrl = sessionManager.serverUrl.trim()
+        val parsed = rawUrl.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Некорректный URL сервера: '$rawUrl'")
+        val baseUrl = if (parsed.toString().endsWith("/")) parsed.toString() else "${parsed}/"
 
         return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(okHttpClient)
+            .client(sharedOkHttpClient)
             .addConverterFactory(GsonConverterFactory.create(SentinelGson.gson))
             .build()
             .create(MusicApiService::class.java)
@@ -383,12 +416,14 @@ object NetworkClient {
         if (sessionManager != null) {
             init(sessionManager)
         }
+        val parsed = targetUrl.trim().toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Некорректный URL сервера: '$targetUrl'")
         val okHttpClient = sharedOkHttpClient.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
 
-        val baseUrl = if (targetUrl.endsWith("/")) targetUrl else "$targetUrl/"
+        val baseUrl = if (parsed.toString().endsWith("/")) parsed.toString() else "${parsed}/"
 
         return Retrofit.Builder()
             .baseUrl(baseUrl)

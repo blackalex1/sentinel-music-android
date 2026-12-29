@@ -8,6 +8,14 @@ import com.sentinel.music.data.api.NetworkClient
 import com.sentinel.music.data.model.RemoteDeviceDto
 import com.sentinel.music.data.model.SentinelGson
 import com.sentinel.music.data.model.TrackDto
+import com.sentinel.music.data.model.getNonNull
+import com.sentinel.music.data.model.safeBoolean
+import com.sentinel.music.data.model.safeDouble
+import com.sentinel.music.data.model.safeFloat
+import com.sentinel.music.data.model.safeInt
+import com.sentinel.music.data.model.safeJsonArray
+import com.sentinel.music.data.model.safeLong
+import com.sentinel.music.data.model.safeString
 import com.google.gson.JsonObject
 import com.sentinel.music.data.remote.RemoteController
 import com.sentinel.music.data.repository.LyricsRepository
@@ -59,6 +67,7 @@ class MainViewModel(
 
     private val _uiState = MutableStateFlow(
         MainUiState(
+            isDownloadMode = offlineManager.isDownloadModeEnabled,
             downloadOnlyOnWifi = offlineManager.downloadOnlyOnWifi,
             preloadNextTrack = offlineManager.preloadNextTrack,
             maxStreamCacheSizeMb = AudioCacheManager.getMaxCacheSizeMb(sessionManager.context),
@@ -180,31 +189,33 @@ class MainViewModel(
         viewModelScope.launch {
             remoteController.devices.collect { devs ->
                 _uiState.update { it.copy(availableDevices = devs) }
+            }
+        }
+
+        viewModelScope.launch {
+            remoteController.unexpectedDisconnect.collect { droppedDev ->
                 val currentActive = _uiState.value.activeDevice
-                if (currentActive != null) {
-                    val stillOnline = devs.any { it.id == currentActive.id }
-                    if (!stillOnline) {
-                        // ПК отключился — плавно переключаем воспроизведение на телефон с сохранением трека, позиции и очереди
-                        val lastTrack = currentActive.currentTrack
-                        val lastPos = currentActive.positionMs
-                        val rawLastQueue = currentActive.safeQueue
-                        val lastQueue = if (lastTrack != null) {
-                            RemoteModule.extractUpcomingQueue(lastTrack, rawLastQueue)
-                                .ifEmpty { _uiState.value.queue.filterNot { it.id == lastTrack.id } }
-                        } else emptyList()
-                        _uiState.update { it.copy(activeDevice = null, isPlaying = false) }
-                        remoteController.selectDevice(null)
-                        equalizerManager.clearRemoteEqualizer()
-                        remoteModule.syncRemoteStateToService(null)
-                        if (_uiState.value.isPcPlaybackHandoffEnabled && lastTrack != null) {
-                            playbackModule.prepareLocalPlayback(
-                                track = lastTrack,
-                                upcomingList = lastQueue,
-                                startPositionMs = lastPos,
-                                autoPlay = false // На паузе, ждет нажатия кнопки Play пользователем
-                            )
-                        }
-                    }
+                if (currentActive != null && currentActive.id != droppedDev.id) {
+                    return@collect
+                }
+                val sourceDev = currentActive ?: droppedDev
+                val lastTrack = sourceDev.currentTrack
+                val lastPos = sourceDev.positionMs
+                val rawLastQueue = sourceDev.safeQueue
+                val lastQueue = if (lastTrack != null) {
+                    RemoteModule.extractUpcomingQueue(lastTrack, rawLastQueue)
+                        .ifEmpty { _uiState.value.queue.filterNot { it.id == lastTrack.id } }
+                } else emptyList()
+                _uiState.update { it.copy(activeDevice = null, isPlaying = false) }
+                equalizerManager.clearRemoteEqualizer()
+                remoteModule.syncRemoteStateToService(null)
+                if (_uiState.value.isPcPlaybackHandoffEnabled && lastTrack != null) {
+                    playbackModule.prepareLocalPlayback(
+                        track = lastTrack,
+                        upcomingList = lastQueue,
+                        startPositionMs = lastPos,
+                        autoPlay = false // На паузе, ждет нажатия кнопки Play пользователем
+                    )
                 }
             }
         }
@@ -305,6 +316,29 @@ class MainViewModel(
         viewModelScope.launch {
             remoteController.partyInfo.collect { party ->
                 _uiState.update { it.copy(partyInfo = party) }
+                val myId = sessionManager.deviceId
+                val isGuest = party != null &&
+                    party.hostDeviceId != myId &&
+                    party.safeMembers.any { it.deviceId == myId }
+                if (isGuest && _uiState.value.activeDevice == null && party.currentTrack != null) {
+                    val curTrack = _uiState.value.currentTrack
+                    if (curTrack?.id != party.currentTrack.id) {
+                        playbackModule.prepareLocalPlayback(
+                            track = party.currentTrack,
+                            upcomingList = emptyList(),
+                            startPositionMs = party.computedPositionMs,
+                            autoPlay = party.isPlaying
+                        )
+                    } else {
+                        if (_uiState.value.isPlaying != party.isPlaying) {
+                            if (party.isPlaying) playbackModule.play() else playbackModule.pause()
+                        }
+                        val localPos = playbackModule.mediaController?.currentPosition ?: _uiState.value.currentProgressMs
+                        if (kotlin.math.abs(localPos - party.computedPositionMs) > 2500L) {
+                            playbackModule.seekTo(party.computedPositionMs)
+                        }
+                    }
+                }
             }
         }
 
@@ -363,6 +397,8 @@ class MainViewModel(
     fun toggleDownloadMode() = downloadStorageModule.toggleDownloadMode()
     fun downloadTrack(track: TrackDto, onComplete: ((Boolean) -> Unit)? = null) =
         downloadStorageModule.downloadTrack(track, onComplete)
+    fun downloadTracksBatch(tracks: List<TrackDto>) =
+        downloadStorageModule.downloadTracksBatch(tracks)
     fun deleteDownloadedTrack(track: TrackDto) = downloadStorageModule.deleteDownloadedTrack(track)
     fun deleteTrackFromServer(
         track: TrackDto,
@@ -382,9 +418,8 @@ class MainViewModel(
                         queue = current.queue.filterNot { it.id == track.id }
                     )
                 }
-                if (offlineManager.isTrackDownloaded(track.id, track.safeAudioFormat)) {
-                    deleteDownloadedTrack(track)
-                }
+                offlineManager.deleteTrack(track.id, track.safeAudioFormat)
+                AudioCacheManager.invalidateTrack(sessionManager.context, track.id)
                 if (_uiState.value.currentTrack?.id == track.id) {
                     if (_uiState.value.queue.isNotEmpty()) {
                         playNext()
@@ -451,7 +486,9 @@ class MainViewModel(
             runCatching {
                 withContext(Dispatchers.IO) { api.getPartyStatus() }
             }.onSuccess { res ->
-                _uiState.update { it.copy(partyInfo = if (res.active) res.party else null) }
+                val party = if (res.active) res.party else null
+                remoteController.updatePartyInfo(party)
+                _uiState.update { it.copy(partyInfo = party) }
             }
         }
     }
@@ -462,6 +499,7 @@ class MainViewModel(
                 val res = withContext(Dispatchers.IO) {
                     api.createParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId, name))
                 }
+                remoteController.updatePartyInfo(res.party)
                 _uiState.update { it.copy(partyInfo = res.party) }
                 onComplete(true, "Сессия Party Mode создана")
             } catch (e: Exception) {
@@ -476,6 +514,7 @@ class MainViewModel(
                 val res = withContext(Dispatchers.IO) {
                     api.joinParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId))
                 }
+                remoteController.updatePartyInfo(res.party)
                 _uiState.update { it.copy(partyInfo = res.party) }
                 val party = res.party
                 if (party?.currentTrack != null && _uiState.value.activeDevice == null) {
@@ -499,6 +538,7 @@ class MainViewModel(
                 withContext(Dispatchers.IO) {
                     api.leaveParty(com.sentinel.music.data.model.PartyActionRequest(sessionManager.deviceId))
                 }
+                remoteController.updatePartyInfo(null)
                 _uiState.update { it.copy(partyInfo = null) }
                 onComplete(true, "Вы вышли из Party Mode")
             } catch (e: Exception) {
@@ -531,7 +571,12 @@ class MainViewModel(
             try {
                 withContext(Dispatchers.IO) {
                     api.deleteDuplicateTracks(mapOf("track_ids" to trackIds, "delete_files" to true))
+                    trackIds.forEach { dupId ->
+                        offlineManager.deleteTrack(dupId)
+                        AudioCacheManager.invalidateTrack(sessionManager.context, dupId)
+                    }
                 }
+                downloadStorageModule.refreshStorageStats()
                 libraryLoaderModule.loadInitialData()
                 onComplete(true, "Дубликаты удалены (${trackIds.size})")
             } catch (e: Exception) {
@@ -543,24 +588,66 @@ class MainViewModel(
     fun uploadTrackUri(uri: android.net.Uri, onComplete: (Boolean, String?) -> Unit) {
         viewModelScope.launch {
             try {
-                val msg = withContext(Dispatchers.IO) {
+                val (ok, msg) = withContext(Dispatchers.IO) {
                     val cr = sessionManager.context.contentResolver
                     val mime = cr.getType(uri) ?: "audio/*"
                     var fileName = "track_upload.mp3"
-                    cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    var fileSize = -1L
+                    cr.query(
+                        uri,
+                        arrayOf(
+                            android.provider.OpenableColumns.DISPLAY_NAME,
+                            android.provider.OpenableColumns.SIZE
+                        ),
+                        null,
+                        null,
+                        null
+                    )?.use { c ->
                         if (c.moveToFirst()) {
                             fileName = c.getString(0) ?: fileName
+                            if (!c.isNull(1)) {
+                                fileSize = c.getLong(1)
+                            }
                         }
                     }
-                    val bytes = cr.openInputStream(uri)?.use { it.readBytes() }
+                    // Проверяем доступность чтения файла до начала HTTP-запроса
+                    val probeStream = cr.openInputStream(uri)
                         ?: throw java.io.IOException("Не удалось прочитать файл")
-                    val reqBody = bytes.toRequestBody(mime.toMediaTypeOrNull())
-                    val part = MultipartBody.Part.createFormData("files", fileName, reqBody)
+                    probeStream.close()
+
+                    val mediaType = mime.toMediaTypeOrNull()
+                    val streamingBody = object : okhttp3.RequestBody() {
+                        override fun contentType() = mediaType
+                        override fun contentLength(): Long = fileSize
+                        override fun writeTo(sink: okio.BufferedSink) {
+                            val input = cr.openInputStream(uri)
+                                ?: throw java.io.IOException("Не удалось открыть поток файла для загрузки")
+                            input.use { stream ->
+                                val buf = ByteArray(32768)
+                                var read: Int
+                                while (stream.read(buf).also { read = it } != -1) {
+                                    sink.write(buf, 0, read)
+                                }
+                            }
+                        }
+                    }
+                    val part = MultipartBody.Part.createFormData("files", fileName, streamingBody)
                     val res = api.uploadTrack(part)
-                    (res["message"] as? String) ?: "Файл «$fileName» отправлен на сервер"
+                    val failedList = res["failed"] as? List<*>
+                    val uploadedCount = (res["total_uploaded"] as? Number)?.toInt()
+                    val serverMsg = res["message"] as? String
+                    if ((uploadedCount != null && uploadedCount == 0) ||
+                        (!failedList.isNullOrEmpty() && (uploadedCount ?: 0) == 0)
+                    ) {
+                        false to (serverMsg ?: "Сервер отклонил загрузку «$fileName»")
+                    } else {
+                        true to (serverMsg ?: "Файл «$fileName» отправлен на сервер")
+                    }
                 }
-                libraryLoaderModule.loadInitialData()
-                onComplete(true, msg)
+                if (ok) {
+                    libraryLoaderModule.loadInitialData()
+                }
+                onComplete(ok, msg)
             } catch (e: Exception) {
                 onComplete(false, e.localizedMessage ?: "Ошибка загрузки файла")
             }
@@ -588,6 +675,10 @@ class MainViewModel(
     // --- Загрузка данных медиатеки ---
     fun loadInitialData() = libraryLoaderModule.loadInitialData()
     fun loadMoreRecentTracks() = libraryLoaderModule.loadMoreRecentTracks()
+    fun retryConnection() = retryConnectionAfterCertTrust(null)
+    fun dismissError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
 
     private suspend fun syncInitialRemoteState() {
         val status = remoteController.checkRemoteStatus()
@@ -605,8 +696,7 @@ class MainViewModel(
             _uiState.update {
                 it.copy(
                     hasPc = status.hasPc || onlineOthers.isNotEmpty(),
-                    isPcOnline = status.isPcOnline || onlineOthers.any { d -> d.type.lowercase() in listOf("desktop", "pc", "web") },
-                    discoveredPc = pc
+                    isPcOnline = status.isPcOnline || onlineOthers.any { d -> d.type.lowercase() in listOf("desktop", "pc", "web") }
                 )
             }
             if (autoConnectDevice != null) {
@@ -621,7 +711,7 @@ class MainViewModel(
                     try { gson.fromJson(it, TrackDto::class.java) } catch (_: Exception) { null }
                 }
                 val trackToRestore = session?.currentTrack ?: savedTrack
-                val posToRestore = maxOf(session?.positionMs ?: 0L, sessionManager.lastPositionMs)
+                val posToRestore = session?.positionMs ?: sessionManager.lastPositionMs
                 val queueToRestore = session?.safeQueue?.takeIf { it.isNotEmpty() } ?: run {
                     val qType = object : com.google.gson.reflect.TypeToken<List<TrackDto>>() {}.type
                     sessionManager.lastQueueJson?.let {
@@ -701,26 +791,32 @@ class MainViewModel(
                 playbackModule.playPrev()
             }
             "SEEK" -> {
-                val posMs = payload?.get("position_ms")?.asLong
-                    ?: (payload?.get("position_seconds")?.asDouble?.times(1000))?.toLong()
+                val posMs = payload?.safeLong("position_ms")
+                    ?: payload?.safeDouble("position_seconds")?.times(1000)?.toLong()
                 if (posMs != null) {
                     playbackModule.seekTo(posMs)
                 }
             }
             "SET_VOLUME" -> {
-                val vol = payload?.get("volume")?.takeIf { !it.isJsonNull }?.asFloat
+                val vol = payload?.safeFloat("volume")
                 if (vol != null) {
-                    playbackModule.mediaController?.volume = vol.coerceIn(0f, 1f)
+                    val clamped = vol.coerceIn(0f, 1f)
+                    runCatching {
+                        val am = sessionManager.context.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+                        if (am != null) {
+                            val maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                            val targetVol = kotlin.math.round(clamped * maxVol).toInt().coerceIn(0, maxVol)
+                            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, targetVol, 0)
+                        }
+                    }
                 }
             }
             "MUTE", "SET_MUTE" -> {
-                val muted = payload?.get("is_muted")?.takeIf { !it.isJsonNull }?.asBoolean
-                    ?: payload?.get("muted")?.takeIf { !it.isJsonNull }?.asBoolean
-                    ?: !_uiState.value.isMuted
+                val muted = payload?.safeBoolean("is_muted", "muted") ?: !_uiState.value.isMuted
                 playbackModule.setMuted(muted)
             }
             "SHUFFLE" -> {
-                val explicit = payload?.get("is_shuffle")?.takeIf { !it.isJsonNull }?.asBoolean
+                val explicit = payload?.safeBoolean("is_shuffle")
                 if (explicit != null) {
                     playbackModule.setShuffleEnabled(explicit, sendToRemote = false)
                 } else {
@@ -728,7 +824,7 @@ class MainViewModel(
                 }
             }
             "REPEAT" -> {
-                val modeStr = payload?.get("repeat_mode")?.takeIf { !it.isJsonNull }?.asString?.lowercase()
+                val modeStr = payload?.safeString("repeat_mode")?.lowercase()
                 if (modeStr != null) {
                     val mode = when (modeStr) {
                         "one" -> PlaybackRepeatMode.ONE
@@ -741,8 +837,8 @@ class MainViewModel(
                 }
             }
             "SET_QUEUE" -> {
-                val queueJson = payload?.getAsJsonArray("queue")
-                val trackId = payload?.get("track_id")?.takeIf { !it.isJsonNull }?.asInt
+                val queueJson = payload?.safeJsonArray("queue")
+                val trackId = payload?.safeInt("track_id")
                 if (queueJson != null) {
                     val gson = SentinelGson.gson
                     val qList = queueJson.mapNotNull { el ->
@@ -758,8 +854,8 @@ class MainViewModel(
                 dspModule.applyInboundLimiter(payload)
             }
             "START_FLOW" -> {
-                val mood = payload?.get("mood")?.takeIf { !it.isJsonNull }?.asString ?: "default"
-                val ratio = payload?.get("discovery_ratio")?.takeIf { !it.isJsonNull }?.asFloat ?: 0.2f
+                val mood = payload?.safeString("mood") ?: "default"
+                val ratio = payload?.safeFloat("discovery_ratio") ?: 0.2f
                 if (_uiState.value.activeDevice != null) {
                     _uiState.update { it.copy(activeDevice = null) }
                     remoteController.selectDevice(null)
@@ -767,27 +863,16 @@ class MainViewModel(
                 streamModule.startStream(customMood = mood, customRatio = ratio)
             }
             "PLAY_TRACK", "PREPARE_TRACK", "TRANSFER_PLAYBACK" -> {
-                val trackJson = payload?.get("track")
-                val autoPlay = if (upperCmd == "PLAY_TRACK") {
-                    payload?.get("auto_play")?.asBoolean ?: true
-                } else {
-                    payload?.get("auto_play")?.asBoolean ?: false
-                }
-                val posMs = payload?.get("position_ms")?.asLong
-                    ?: (payload?.get("position_seconds")?.asDouble?.times(1000))?.toLong()
+                val trackJson = payload?.getNonNull("track")
+                val autoPlay = payload?.safeBoolean("auto_play") ?: (upperCmd == "PLAY_TRACK")
+                val posMs = payload?.safeLong("position_ms")
+                    ?: payload?.safeDouble("position_seconds")?.times(1000)?.toLong()
                     ?: 0L
-                val queueJson = payload?.getAsJsonArray("queue")
+                val queueJson = payload?.safeJsonArray("queue")
                 val gson = SentinelGson.gson
-                val queue = if (queueJson != null) {
-                    val qList = mutableListOf<TrackDto>()
-                    for (el in queueJson) {
-                        try {
-                            val t = gson.fromJson(el, TrackDto::class.java)
-                            if (t != null) qList.add(t)
-                        } catch (_: Exception) {}
-                    }
-                    qList
-                } else null
+                val queue = queueJson?.mapNotNull { el ->
+                    runCatching { gson.fromJson(el, TrackDto::class.java) }.getOrNull()
+                }
 
                 if (trackJson != null) {
                     try {
@@ -799,7 +884,7 @@ class MainViewModel(
                             }
                             playbackModule.prepareLocalPlayback(
                                 track = track,
-                                upcomingList = queue,
+                                upcomingList = queue?.let { RemoteModule.extractUpcomingQueue(track, it) },
                                 startPositionMs = posMs,
                                 autoPlay = autoPlay
                             )
@@ -810,11 +895,332 @@ class MainViewModel(
                 }
             }
             "SET_REACTION" -> {
-                val trackId = payload?.get("track_id")?.asInt
-                val isLiked = payload?.get("is_liked")?.asBoolean ?: false
-                val isDisliked = payload?.get("is_disliked")?.asBoolean ?: false
+                val trackId = payload?.safeInt("track_id")
+                val isLiked = payload?.safeBoolean("is_liked") ?: false
+                val isDisliked = payload?.safeBoolean("is_disliked") ?: false
                 if (trackId != null) {
                     reactionsModule.updateTrackReaction(trackId, isLiked, isDisliked)
+                }
+            }
+        }
+    }
+
+    private var appUpdateCheckJob: kotlinx.coroutines.Job? = null
+    private var appUpdateDownloadJob: kotlinx.coroutines.Job? = null
+
+    fun checkForAppUpdates(force: Boolean = false) {
+        val currentState = _uiState.value.appUpdate
+        if (currentState.isChecking) return
+        val now = System.currentTimeMillis()
+        val cooldownMs = 15L * 60L * 1000L
+        if (!force && currentState.hasChecked && (now - currentState.lastCheckedAtMs) < cooldownMs) {
+            return
+        }
+
+        val appContext = sessionManager.context.applicationContext
+        val currentVersion = runCatching {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "0.0.6"
+
+        appUpdateCheckJob?.cancel()
+        appUpdateCheckJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isChecking = true,
+                        checkMessage = "Проверка обновлений на GitHub..."
+                    )
+                )
+            }
+            try {
+                val (code, body) = withContext(Dispatchers.IO) {
+                    com.sentinel.music.data.update.AppUpdateHelper.fetchPinnedText(
+                        url = com.sentinel.music.data.update.AppUpdateHelper.GITHUB_LATEST_RELEASE_URL,
+                        headers = mapOf("Accept" to "application/vnd.github.v3+json")
+                    )
+                }
+                if (code in 200..299) {
+                    val release = com.sentinel.music.data.update.AppUpdateHelper.parseGithubReleaseJson(body)
+                    if (com.sentinel.music.data.update.AppUpdateHelper.isNewerAppVersion(release.version, currentVersion)) {
+                        var resolvedSha256 = release.expectedSha256
+                        if (resolvedSha256 == null && release.sha256AssetUrl != null) {
+                            resolvedSha256 = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val (shaCode, shaBody) = com.sentinel.music.data.update.AppUpdateHelper.fetchPinnedText(
+                                        url = release.sha256AssetUrl
+                                    )
+                                    if (shaCode in 200..299) {
+                                        com.sentinel.music.data.update.AppUpdateHelper.parseSha256FromText(
+                                            shaBody,
+                                            release.apkFileName
+                                        )
+                                    } else null
+                                }.getOrNull()
+                            }
+                        }
+
+                        val blockedReason = when {
+                            release.apkUrl == null -> "В релизе v${release.version} не найден доверенный APK на GitHub"
+                            resolvedSha256 == null -> "В релизе v${release.version} отсутствует контрольная сумма SHA-256 — установка APK заблокирована"
+                            else -> null
+                        }
+
+                        _uiState.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    isChecking = false,
+                                    hasChecked = true,
+                                    lastCheckedAtMs = System.currentTimeMillis(),
+                                    availableVersion = release.version,
+                                    downloadUrl = if (resolvedSha256 != null) release.apkUrl else null,
+                                    releasePageUrl = release.htmlUrl,
+                                    expectedSha256 = resolvedSha256,
+                                    checkMessage = "Доступно обновление: v${release.version}!",
+                                    downloadStatusText = blockedReason
+                                )
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                appUpdate = it.appUpdate.copy(
+                                    isChecking = false,
+                                    hasChecked = true,
+                                    lastCheckedAtMs = System.currentTimeMillis(),
+                                    availableVersion = null,
+                                    downloadUrl = null,
+                                    releasePageUrl = release.htmlUrl,
+                                    expectedSha256 = null,
+                                    checkMessage = "У вас установлена актуальная версия (v$currentVersion)",
+                                    downloadStatusText = null
+                                )
+                            )
+                        }
+                    }
+                } else if (code == 404) {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isChecking = false,
+                                hasChecked = true,
+                                lastCheckedAtMs = System.currentTimeMillis(),
+                                availableVersion = null,
+                                downloadUrl = null,
+                                expectedSha256 = null,
+                                checkMessage = "Релизов пока нет. У вас актуальная версия."
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isChecking = false,
+                                hasChecked = true,
+                                lastCheckedAtMs = System.currentTimeMillis(),
+                                checkMessage = "Не удалось проверить обновления (HTTP $code)"
+                            )
+                        )
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isChecking = false,
+                            hasChecked = true,
+                            lastCheckedAtMs = System.currentTimeMillis(),
+                            checkMessage = "Не удалось связаться с GitHub: ${e.message ?: "ошибка сети"}"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun startInAppUpdate(launcherContext: android.content.Context) {
+        val updateState = _uiState.value.appUpdate
+        if (updateState.isDownloading) return
+
+        val apkUrl = updateState.downloadUrl
+        val version = updateState.availableVersion
+        val expectedSha256 = com.sentinel.music.data.update.AppUpdateHelper.normalizeSha256Hex(updateState.expectedSha256)
+        if (apkUrl.isNullOrBlank() || version.isNullOrBlank() || expectedSha256 == null) {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        downloadStatusText = "Отсутствует проверенный APK или контрольная сумма SHA-256 — установка отклонена"
+                    )
+                )
+            }
+            return
+        }
+
+        val appContext = sessionManager.context.applicationContext
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (!appContext.packageManager.canRequestPackageInstalls()) {
+                val permIntent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${appContext.packageName}")
+                ).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                launcherContext.startActivity(permIntent)
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            downloadStatusText = "Разрешите установку из источника и повторите"
+                        )
+                    )
+                }
+                return
+            }
+        }
+
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdate = it.appUpdate.copy(
+                        isDownloading = true,
+                        downloadProgress = 0f,
+                        downloadStatusText = "Подключение к GitHub..."
+                    )
+                )
+            }
+            var targetFile: java.io.File? = null
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    val updateDir = java.io.File(appContext.cacheDir, "updates")
+                    if (!updateDir.exists()) updateDir.mkdirs()
+                    updateDir.listFiles()?.forEach { old -> old.delete() }
+                    val destFile = java.io.File(updateDir, "Sentinel-Music-v$version.apk")
+                    targetFile = destFile
+
+                    val conn = com.sentinel.music.data.update.AppUpdateHelper.openPinnedGithubConnection(apkUrl)
+                    try {
+                        val responseCode = conn.responseCode
+                        if (responseCode !in 200..299) {
+                            throw java.io.IOException("HTTP $responseCode")
+                        }
+                        val totalLength = conn.contentLengthLong
+                        conn.inputStream.use { input ->
+                            destFile.outputStream().use { output ->
+                                val buffer = ByteArray(32768)
+                                var bytesRead: Int
+                                var totalBytesRead = 0L
+                                var lastUiPercent = -1
+                                while (input.read(buffer).also { bytesRead = it } != -1) {
+                                    if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) {
+                                        throw kotlinx.coroutines.CancellationException()
+                                    }
+                                    output.write(buffer, 0, bytesRead)
+                                    totalBytesRead += bytesRead
+                                    if (totalLength > 0) {
+                                        val prog = (totalBytesRead.toFloat() / totalLength.toFloat()).coerceIn(0f, 1f)
+                                        val pct = (prog * 100f).toInt()
+                                        if (pct != lastUiPercent) {
+                                            lastUiPercent = pct
+                                            val mbRead = totalBytesRead / (1024f * 1024f)
+                                            val mbTotal = totalLength / (1024f * 1024f)
+                                            val msg = String.format(
+                                                java.util.Locale.US,
+                                                "Загрузка: %.1f МБ / %.1f МБ (%d%%)",
+                                                mbRead,
+                                                mbTotal,
+                                                pct
+                                            )
+                                            _uiState.update {
+                                                it.copy(
+                                                    appUpdate = it.appUpdate.copy(
+                                                        downloadProgress = prog,
+                                                        downloadStatusText = msg
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                    destFile
+                }
+
+                val verifyError = withContext(Dispatchers.IO) {
+                    com.sentinel.music.data.update.AppUpdateHelper.verifyApkFileAndSignatures(
+                        context = appContext,
+                        apkFile = apkFile,
+                        expectedSha256 = expectedSha256
+                    )
+                }
+                if (verifyError != null) {
+                    withContext(Dispatchers.IO) { apkFile.delete() }
+                    _uiState.update {
+                        it.copy(
+                            appUpdate = it.appUpdate.copy(
+                                isDownloading = false,
+                                downloadStatusText = verifyError
+                            )
+                        )
+                    }
+                    return@launch
+                }
+
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            downloadProgress = 1f,
+                            downloadStatusText = "Запуск установщика..."
+                        )
+                    )
+                }
+                kotlinx.coroutines.delay(200)
+
+                val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                    appContext,
+                    "${appContext.packageName}.fileprovider",
+                    apkFile
+                )
+                val installIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                launcherContext.startActivity(installIntent)
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isDownloading = false,
+                            downloadStatusText = "Установщик запущен"
+                        )
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                targetFile?.delete()
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isDownloading = false,
+                            downloadStatusText = "Загрузка обновления отменена"
+                        )
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                targetFile?.delete()
+                _uiState.update {
+                    it.copy(
+                        appUpdate = it.appUpdate.copy(
+                            isDownloading = false,
+                            downloadStatusText = "Ошибка загрузки: ${e.message}"
+                        )
+                    )
                 }
             }
         }
