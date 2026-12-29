@@ -140,7 +140,7 @@ class LibraryLoaderTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val ctx = FakeContext()
         val sm = SessionManager(ctx, FakeSharedPreferences(), FakeSharedPreferences()).apply {
-            saveSession("https://192.168.1.10:8000", "tok", "alex", true)
+            saveSession("https://music.example.org:8443", "tok", "alex", true)
         }
         val api = FakeMusicApiService()
         val offline = OfflineManager(ctx, sm.serverUrl)

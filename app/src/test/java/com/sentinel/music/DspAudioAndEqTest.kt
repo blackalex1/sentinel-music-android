@@ -58,9 +58,9 @@ class DspAudioAndEqTest {
 
     @Test
     fun `AudioCacheManager buildCacheKeyString strips query token and stays stable across rotations`() {
-        val key1 = AudioCacheManager.buildCacheKeyString("https://192.168.1.5:8000/api/stream/42?token=abc123")
-        val key2 = AudioCacheManager.buildCacheKeyString("https://192.168.1.5:8000/api/stream/42")
-        val key3 = AudioCacheManager.buildCacheKeyString("https://192.168.1.5:8000/api/stream/42?token=xyz999")
+        val key1 = AudioCacheManager.buildCacheKeyString("https://music.example.org:8443/api/stream/42?token=abc123")
+        val key2 = AudioCacheManager.buildCacheKeyString("https://music.example.org:8443/api/stream/42")
+        val key3 = AudioCacheManager.buildCacheKeyString("https://music.example.org:8443/api/stream/42?token=xyz999")
         assertEquals("sentinel_stream_42", key1)
         assertEquals(key1, key2)
         assertEquals(key2, key3)
@@ -106,7 +106,7 @@ class DspAudioAndEqTest {
         File(audioDir, "102.mp3.tmp").writeBytes(byteArrayOf(4, 5))
         File(lyricsDir, "101.json").writeText("""{"synced":false,"lines":[]}""")
 
-        val om = OfflineManager(ctx, "https://192.168.1.5:8000")
+        val om = OfflineManager(ctx, "https://music.example.org:8443")
         assertTrue(om.isTrackDownloaded(101, "flac"))
         // Незавершенный .tmp файл не считается скачанным треком
         assertFalse(om.isTrackDownloaded(102, "mp3"))

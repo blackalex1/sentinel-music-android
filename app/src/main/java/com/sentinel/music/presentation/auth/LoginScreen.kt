@@ -62,7 +62,7 @@ internal fun formatConnectErrorMessage(
         val displayHost = hostHint.ifBlank { targetUrl }
         return "Сервер «$displayHost» не найден по DNS (Unable to resolve host). " +
             "Если используется локальный домен (.home/.local), отключите «Частный DNS-сервер» (Private DNS) " +
-            "в настройках Android или укажите прямой LAN IP (например https://192.168.1.x:8000)."
+            "в настройках Android или укажите прямой IP-адрес сервера."
     }
     val msg = e.localizedMessage ?: "Ошибка сети"
     return when {
@@ -101,7 +101,7 @@ fun LoginScreen(
     fun validateServerUrl(rawUrl: String): String? {
         val clean = rawUrl.trim().removeSuffix("/")
         if (clean.isBlank()) {
-            errorMessage = "Укажите адрес сервера (например https://192.168.1.10:8000)"
+            errorMessage = "Укажите адрес сервера (например https://music.example.com)"
             return null
         }
         val parsed = okhttp3.HttpUrl.Companion.run { clean.toHttpUrlOrNull() }

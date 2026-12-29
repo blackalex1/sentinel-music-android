@@ -52,7 +52,7 @@ class RemoteHandoffTest {
         val prefs = FakeSharedPreferences()
         val securePrefs = FakeSharedPreferences()
         val sessionManager = SessionManager(ctx, prefs, securePrefs).apply {
-            saveSession("https://192.168.1.10:8000", "tok_test", "alex", true)
+            saveSession("https://music.example.org:8443", "tok_test", "alex", true)
         }
         val api = FakeMusicApiService()
         val offlineManager = OfflineManager(ctx, sessionManager.serverUrl)

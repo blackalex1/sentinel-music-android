@@ -94,9 +94,9 @@ class NetworkAndSessionSecurityTest {
         assertTrue(sm.isLoggedIn)
 
         // TOFU pinning
-        sm.trustCertPinForUrl("https://192.168.1.25:8443", "AA:BB:CC:DD:EE:FF")
-        assertEquals("aabbccddeeff", sm.getTrustedCertPin("192.168.1.25", 8443))
-        assertEquals("aabbccddeeff", sm.getTrustedCertPinForUrl("https://192.168.1.25:8443/api/tracks"))
+        sm.trustCertPinForUrl("https://music.example.org:8443", "AA:BB:CC:DD:EE:FF")
+        assertEquals("aabbccddeeff", sm.getTrustedCertPin("music.example.org", 8443))
+        assertEquals("aabbccddeeff", sm.getTrustedCertPinForUrl("https://music.example.org:8443/api/tracks"))
 
         // Logout удаляет токен
         sm.logout()
@@ -144,10 +144,10 @@ class NetworkAndSessionSecurityTest {
     fun `tofuTrustManager delegates non-null socket and engine without RootTrustManager NPE`() {
         val ctx = FakeContext()
         val sm = SessionManager(ctx, FakeSharedPreferences(), FakeSharedPreferences())
-        sm.saveSession("https://192.168.1.97:8000", "tok", "admin", true)
+        sm.saveSession("https://192.0.2.10:8000", "tok", "admin", true)
         NetworkClient.init(sm)
 
-        val cert = createFakeCert("192.168.1.97", "sentinel-test-cert".toByteArray())
+        val cert = createFakeCert("192.0.2.10", "sentinel-test-cert".toByteArray())
 
         // Эмулируем Android RootTrustManager: падает с NPE, если 3-аргументным перегрузкам передать null
         var socketCalls = 0
@@ -174,7 +174,7 @@ class NetworkAndSessionSecurityTest {
 
         val tofuTm = NetworkClient.createTofuTrustManager(strictAndroidTm)
         val fakeSocket = object : java.net.Socket() {
-            override fun getInetAddress(): java.net.InetAddress = java.net.InetAddress.getByName("192.168.1.97")
+            override fun getInetAddress(): java.net.InetAddress = java.net.InetAddress.getByName("192.0.2.10")
             override fun getPort(): Int = 8000
         }
 
@@ -189,7 +189,7 @@ class NetworkAndSessionSecurityTest {
         assertEquals(0, engineCalls)
         assertTrue(thrown is com.sentinel.music.data.api.UntrustedServerCertificateException)
 
-        val fakeEngine = javax.net.ssl.SSLContext.getDefault().createSSLEngine("192.168.1.97", 8000)
+        val fakeEngine = javax.net.ssl.SSLContext.getDefault().createSSLEngine("192.0.2.10", 8000)
         var engineThrown: Throwable? = null
         try {
             tofuTm.checkServerTrusted(arrayOf(cert), "RSA", fakeEngine)
@@ -202,8 +202,8 @@ class NetworkAndSessionSecurityTest {
 
         // После подтверждения SHA-256 пина checkServerTrusted проходит без ошибок для Socket и SSLEngine
         val pin = (thrown as com.sentinel.music.data.api.UntrustedServerCertificateException).certInfo.sha256Hex
-        sm.trustCertPin("192.168.1.97", 8000, pin)
-        NetworkClient.onCertPinUpdated("192.168.1.97")
+        sm.trustCertPin("192.0.2.10", 8000, pin)
+        NetworkClient.onCertPinUpdated("192.0.2.10")
         assertTrue(NetworkClient.untrustedCertEvents.replayCache.isEmpty())
         tofuTm.checkServerTrusted(arrayOf(cert), "RSA", fakeSocket)
         tofuTm.checkServerTrusted(arrayOf(cert), "RSA", fakeEngine)
@@ -336,21 +336,21 @@ class NetworkAndSessionSecurityTest {
 
     @Test
     fun `formatConnectErrorMessage detects UnknownHostException and formats actionable hint`() {
-        val dnsErr = RuntimeException("Connect fail", java.net.UnknownHostException("Unable to resolve host \"music.home\": No address associated with hostname"))
+        val dnsErr = RuntimeException("Connect fail", java.net.UnknownHostException("Unable to resolve host \"music.example.local\": No address associated with hostname"))
         assertTrue(com.sentinel.music.presentation.auth.isUnknownHostThrowable(dnsErr))
         val formatted = com.sentinel.music.presentation.auth.formatConnectErrorMessage(
             e = dnsErr,
-            targetUrl = "https://music.home:8000",
+            targetUrl = "https://music.example.local:8443",
             isQrAuth = true
         )
-        assertTrue(formatted.contains("music.home"))
+        assertTrue(formatted.contains("music.example.local"))
         assertTrue(formatted.contains("Private DNS"))
 
         val authErr = Exception("HTTP 401 Unauthorized")
         assertFalse(com.sentinel.music.presentation.auth.isUnknownHostThrowable(authErr))
         val formatted401 = com.sentinel.music.presentation.auth.formatConnectErrorMessage(
             e = authErr,
-            targetUrl = "https://192.168.1.50:8000",
+            targetUrl = "https://music.example.org:8443",
             isQrAuth = true
         )
         assertTrue(formatted401.contains("401"))
